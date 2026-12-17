@@ -161,9 +161,8 @@ pub fn build_graph(pool: &DbPool) -> AppResult<GraphDataResponse> {
     };
 
     let folders = {
-        let mut stmt = conn.prepare(
-            r#"SELECT "id", "name", "color" FROM "Folder" ORDER BY "createdAt" ASC"#,
-        )?;
+        let mut stmt =
+            conn.prepare(r#"SELECT "id", "name", "color" FROM "Folder" ORDER BY "createdAt" ASC"#)?;
         let rows = stmt.query_map([], |row| {
             Ok(GraphFolderDto {
                 id: row.get(0)?,

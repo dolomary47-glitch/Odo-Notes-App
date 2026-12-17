@@ -15,9 +15,7 @@ use crate::activity::{date_key, record_activity_on, RecordActivityOptions};
 use crate::error::{AppError, AppResult};
 use crate::ids::new_id;
 use crate::models::{char_count, count_words};
-use crate::schema::{
-    CORE_SCHEMA_SQL, FTS5_SQL, MEDIA_FILE_TABLE_SQL,
-};
+use crate::schema::{CORE_SCHEMA_SQL, FTS5_SQL, MEDIA_FILE_TABLE_SQL};
 
 pub type DbPool = r2d2::Pool<SqliteConnectionManager>;
 
@@ -209,7 +207,9 @@ fn export_legacy_media(conn: &Connection, media_dir: &Path) -> AppResult<usize> 
             if !full_path.exists() {
                 std::fs::write(&full_path, &data)?;
             }
-            let actual_size = std::fs::metadata(&full_path).map(|m| m.len() as i64).unwrap_or(size);
+            let actual_size = std::fs::metadata(&full_path)
+                .map(|m| m.len() as i64)
+                .unwrap_or(size);
             conn.execute(
                 r#"
                 INSERT OR IGNORE INTO "MediaFile"
@@ -260,7 +260,14 @@ pub fn seed_welcome_if_empty(conn: &Connection, now: i64) -> AppResult<bool> {
              "wordCount", "charCount", "accentColor", "sortOrder", "createdAt", "updatedAt")
         VALUES (?1, ?2, ?3, NULL, 0, 0, 0, ?4, ?5, NULL, 0, ?6, ?6)
         "#,
-        params![id, WELCOME_NOTE_TITLE, WELCOME_NOTE_CONTENT, word_count, char_count, now],
+        params![
+            id,
+            WELCOME_NOTE_TITLE,
+            WELCOME_NOTE_CONTENT,
+            word_count,
+            char_count,
+            now
+        ],
     )?;
 
     // Match the web app, where the welcome note is created through the notes

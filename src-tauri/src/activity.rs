@@ -77,10 +77,7 @@ pub fn load_activity(conn: &Connection, today: NaiveDate) -> AppResult<ActivityR
 /// Pure aggregation used by `load_activity` (and unit tests): builds the
 /// continuous 365-day window from `today - 364` through `today`, then derives
 /// streaks and totals.
-pub fn build_activity(
-    today: NaiveDate,
-    rows: &[(String, i64, i64, i64)],
-) -> ActivityResponseDto {
+pub fn build_activity(today: NaiveDate, rows: &[(String, i64, i64, i64)]) -> ActivityResponseDto {
     let start = today - Duration::days(364);
     let start_key = date_key(start);
     let today_key = date_key(today);

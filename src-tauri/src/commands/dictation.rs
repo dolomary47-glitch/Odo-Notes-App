@@ -34,7 +34,9 @@ fn extension_hint(filename: &str) -> Option<String> {
     filename
         .rsplit_once('.')
         .map(|(_, ext)| ext.trim().to_ascii_lowercase())
-        .filter(|ext| !ext.is_empty() && ext.len() <= 8 && ext.chars().all(|c| c.is_ascii_alphanumeric()))
+        .filter(|ext| {
+            !ext.is_empty() && ext.len() <= 8 && ext.chars().all(|c| c.is_ascii_alphanumeric())
+        })
 }
 
 /// Locate the whisper.cpp model file. Order: explicit config path, env var,
@@ -192,9 +194,7 @@ pub fn decode_to_16k_mono(bytes: &[u8], ext_hint: Option<&str>) -> Result<Vec<f3
                 }
             }
             Ok(None) => break,
-            Err(SymphoniaError::IoError(ref error))
-                if error.kind() == ErrorKind::UnexpectedEof =>
-            {
+            Err(SymphoniaError::IoError(ref error)) if error.kind() == ErrorKind::UnexpectedEof => {
                 break;
             }
             Err(SymphoniaError::ResetRequired) => continue,
@@ -236,7 +236,8 @@ pub fn resample_to_16k(input: &[f32], from_rate: u32) -> Vec<f32> {
         }
         out
     } else {
-        let out_len = ((input.len() as f64) * (TARGET_SAMPLE_RATE as f64 / from_rate as f64)).floor() as usize;
+        let out_len = ((input.len() as f64) * (TARGET_SAMPLE_RATE as f64 / from_rate as f64))
+            .floor() as usize;
         let mut out = Vec::with_capacity(out_len);
         let step = from_rate as f64 / TARGET_SAMPLE_RATE as f64;
         for index in 0..out_len {
@@ -251,15 +252,13 @@ pub fn resample_to_16k(input: &[f32], from_rate: u32) -> Vec<f32> {
     }
 }
 
-pub fn transcribe_samples(
-    model_path: &Path,
-    samples_16k: &[f32],
-) -> Result<String, String> {
+pub fn transcribe_samples(model_path: &Path, samples_16k: &[f32]) -> Result<String, String> {
     let model_string = model_path
         .to_str()
         .ok_or_else(|| "Whisper model path is not valid UTF-8".to_string())?;
-    let context = WhisperContext::new_with_params(model_string, WhisperContextParameters::default())
-        .map_err(|error| format!("Failed to load Whisper model: {error}"))?;
+    let context =
+        WhisperContext::new_with_params(model_string, WhisperContextParameters::default())
+            .map_err(|error| format!("Failed to load Whisper model: {error}"))?;
     let mut state = context
         .create_state()
         .map_err(|error| format!("Failed to initialise Whisper: {error}"))?;

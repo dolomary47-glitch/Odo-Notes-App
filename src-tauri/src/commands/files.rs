@@ -161,10 +161,12 @@ pub async fn files_open_print_preview(
     html: String,
 ) -> Result<(), String> {
     let exports_dir = state.paths.exports_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || open_print_preview_impl(&exports_dir, &title, &html))
-        .await
-        .map_err(|e| e.to_string())?
-        .map(|_| ())
+    tauri::async_runtime::spawn_blocking(move || {
+        open_print_preview_impl(&exports_dir, &title, &html)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map(|_| ())
 }
 
 #[tauri::command]
@@ -183,9 +185,7 @@ pub async fn window_set_theme(app: AppHandle, theme: String) -> Result<(), Strin
         _ => return Ok(()),
     };
     if let Some(window) = app.get_webview_window("main") {
-        window
-            .set_theme(Some(parsed))
-            .map_err(|e| e.to_string())?;
+        window.set_theme(Some(parsed)).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -194,7 +194,10 @@ pub async fn window_set_theme(app: AppHandle, theme: String) -> Result<(), Strin
 pub async fn open_external_url(url: String) -> Result<(), String> {
     let trimmed = url.trim();
     let lower = trimmed.to_ascii_lowercase();
-    if !(lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:")) {
+    if !(lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("mailto:"))
+    {
         return Err("Unsupported URL scheme".to_string());
     }
     tauri_plugin_opener::open_url(trimmed, None::<&str>).map_err(|e| e.to_string())

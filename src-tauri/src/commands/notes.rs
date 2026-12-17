@@ -17,7 +17,8 @@ use crate::models::{
 use crate::state::AppState;
 
 pub const NOTE_COLS: &str = r#""id", "title", "content", "folderId", "isFavorite", "isPinned", "isTrashed", "wordCount", "charCount", "accentColor", "sortOrder", "createdAt", "updatedAt""#;
-pub const FOLDER_COLS: &str = r#""id", "name", "icon", "color", "parentId", "sortOrder", "createdAt", "updatedAt""#;
+pub const FOLDER_COLS: &str =
+    r#""id", "name", "icon", "color", "parentId", "sortOrder", "createdAt", "updatedAt""#;
 
 pub fn escape_like(input: &str) -> String {
     input
@@ -78,9 +79,7 @@ pub fn hydrate_notes(conn: &Connection, notes: &mut [NoteDto]) -> AppResult<()> 
 
     let mut folders: HashMap<String, FolderDto> = HashMap::new();
     {
-        let mut stmt = conn.prepare(&format!(
-            r#"SELECT {FOLDER_COLS} FROM "Folder""#
-        ))?;
+        let mut stmt = conn.prepare(&format!(r#"SELECT {FOLDER_COLS} FROM "Folder""#))?;
         let rows = stmt.query_map([], row_to_folder_core)?;
         for folder in rows {
             let folder = folder?;
@@ -112,7 +111,10 @@ pub fn hydrate_notes(conn: &Connection, notes: &mut [NoteDto]) -> AppResult<()> 
         })?;
         for row in rows {
             let tag = row?;
-            tags_by_note.entry(tag.note_id.clone()).or_default().push(tag);
+            tags_by_note
+                .entry(tag.note_id.clone())
+                .or_default()
+                .push(tag);
         }
     }
 
@@ -202,7 +204,8 @@ pub fn list_notes(pool: &DbPool, filter: &NotesFilter) -> AppResult<Vec<NoteDto>
     }
 
     if let Some(search) = filter.search.as_deref().filter(|s| !s.is_empty()) {
-        clauses.push(r#"(("title" LIKE ? ESCAPE '\' ) OR ("content" LIKE ? ESCAPE '\'))"#.to_string());
+        clauses
+            .push(r#"(("title" LIKE ? ESCAPE '\' ) OR ("content" LIKE ? ESCAPE '\'))"#.to_string());
         let pattern = format!("%{}%", escape_like(search));
         values.push(Value::Text(pattern.clone()));
         values.push(Value::Text(pattern));
@@ -253,7 +256,16 @@ pub fn create_note(pool: &DbPool, data: &CreateNoteInput) -> AppResult<NoteDto> 
                  "wordCount", "charCount", "accentColor", "sortOrder", "createdAt", "updatedAt")
             VALUES (?1, ?2, ?3, ?4, 0, 0, 0, ?5, ?6, ?7, 0, ?8, ?8)
             "#,
-            params![id, title, content, folder_id, word_count, char_count, accent_color, now],
+            params![
+                id,
+                title,
+                content,
+                folder_id,
+                word_count,
+                char_count,
+                accent_color,
+                now
+            ],
         )?;
         tx.commit()?;
     }
@@ -338,10 +350,10 @@ pub fn update_note(pool: &DbPool, id: &str, patch: &JsonValue) -> AppResult<Note
         .get("content")
         .and_then(|v| v.as_str())
         .map(String::from);
-    let folder_id = nullable_string_from_patch(obj, "folderId")
-        .map(|opt| opt.filter(|s| !s.is_empty()));
-    let accent_color = nullable_string_from_patch(obj, "accentColor")
-        .map(|opt| opt.filter(|s| !s.is_empty()));
+    let folder_id =
+        nullable_string_from_patch(obj, "folderId").map(|opt| opt.filter(|s| !s.is_empty()));
+    let accent_color =
+        nullable_string_from_patch(obj, "accentColor").map(|opt| opt.filter(|s| !s.is_empty()));
     let is_favorite = bool_from_patch(obj, "isFavorite");
     let is_pinned = bool_from_patch(obj, "isPinned");
     let is_trashed = bool_from_patch(obj, "isTrashed");
@@ -443,10 +455,7 @@ pub fn update_note(pool: &DbPool, id: &str, patch: &JsonValue) -> AppResult<Note
     )?;
 
     if let Some(tag_ids) = tags {
-        tx.execute(
-            r#"DELETE FROM "NoteTag" WHERE "noteId" = ?1"#,
-            params![id],
-        )?;
+        tx.execute(r#"DELETE FROM "NoteTag" WHERE "noteId" = ?1"#, params![id])?;
         for tag_id in tag_ids {
             tx.execute(
                 r#"INSERT INTO "NoteTag" ("noteId", "tagId") VALUES (?1, ?2)"#,
@@ -498,16 +507,15 @@ pub fn restore_note_impl(pool: &DbPool, id: &str) -> AppResult<NoteDto> {
     load_note_by_id(&conn, id)?.ok_or_else(|| AppError::msg("Note not found"))
 }
 
-pub fn bulk_delete_notes_impl(
-    pool: &DbPool,
-    ids: &[String],
-    permanent: bool,
-) -> AppResult<i64> {
+pub fn bulk_delete_notes_impl(pool: &DbPool, ids: &[String], permanent: bool) -> AppResult<i64> {
     if ids.is_empty() {
         return Ok(0);
     }
     let conn = pool.get()?;
-    let placeholders = std::iter::repeat("?").take(ids.len()).collect::<Vec<_>>().join(",");
+    let placeholders = std::iter::repeat("?")
+        .take(ids.len())
+        .collect::<Vec<_>>()
+        .join(",");
     let count = if permanent {
         let sql = format!(r#"DELETE FROM "Note" WHERE "id" IN ({placeholders})"#);
         conn.execute(&sql, params_from_iter(ids.iter()))? as i64

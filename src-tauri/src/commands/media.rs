@@ -17,7 +17,12 @@ pub const MAX_MEDIA_SIZE: usize = 25 * 1024 * 1024; // 25 MB
 
 /// File extension for a MIME type, falling back to the filename extension.
 pub fn extension_for_mime(mime: &str, filename: &str) -> String {
-    let base = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let base = mime
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
     let mapped = match base.as_str() {
         "image/png" => Some("png"),
         "image/jpeg" | "image/jpg" => Some("jpg"),
@@ -72,7 +77,11 @@ pub fn upload_media_impl(
 ) -> AppResult<String> {
     let mime = mime_type.trim().to_string();
     if !(mime.starts_with("image/") || mime.starts_with("audio/")) {
-        let shown = if mime.is_empty() { "unknown" } else { mime.as_str() };
+        let shown = if mime.is_empty() {
+            "unknown"
+        } else {
+            mime.as_str()
+        };
         return Err(AppError::msg(format!(
             "Unsupported file type \"{shown}\" — images and audio only"
         )));
@@ -136,9 +145,7 @@ pub async fn media_upload(
 
     result.map_err(|error| {
         let message = error.to_string();
-        if message.starts_with("Unsupported file type")
-            || message.starts_with("File too large")
-        {
+        if message.starts_with("Unsupported file type") || message.starts_with("File too large") {
             message
         } else {
             eprintln!("Error uploading media: {message}");
@@ -237,7 +244,8 @@ pub fn extract_id_from_uri(uri: &str) -> Option<String> {
     };
 
     let mut rest = rest.trim_start_matches('/');
-    if rest.len() >= "localhost/".len() && rest[.."localhost/".len()].eq_ignore_ascii_case("localhost/")
+    if rest.len() >= "localhost/".len()
+        && rest[.."localhost/".len()].eq_ignore_ascii_case("localhost/")
     {
         rest = &rest["localhost/".len()..];
     } else if rest.eq_ignore_ascii_case("localhost") {
@@ -329,7 +337,12 @@ fn read_backing_range(backing: &MediaBacking, start: u64, len: u64) -> AppResult
     }
 }
 
-fn serve_lookup(pool: &DbPool, media_dir: &Path, id: &str, request: &Request<Vec<u8>>) -> AppResult<Response<Vec<u8>>> {
+fn serve_lookup(
+    pool: &DbPool,
+    media_dir: &Path,
+    id: &str,
+    request: &Request<Vec<u8>>,
+) -> AppResult<Response<Vec<u8>>> {
     let Some(record) = lookup_media(pool, media_dir, id)? else {
         return Ok(Response::builder()
             .status(StatusCode::NOT_FOUND)

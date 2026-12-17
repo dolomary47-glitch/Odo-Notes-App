@@ -191,11 +191,7 @@ pub fn delete_version_impl(pool: &DbPool, note_id: &str, version_id: &str) -> Ap
 /// Restore a snapshot. The note's current state is snapshotted first so the
 /// restore is always reversible, then the snapshot content is applied — all
 /// inside one transaction.
-pub fn restore_version_impl(
-    pool: &DbPool,
-    note_id: &str,
-    version_id: &str,
-) -> AppResult<NoteDto> {
+pub fn restore_version_impl(pool: &DbPool, note_id: &str, version_id: &str) -> AppResult<NoteDto> {
     let mut conn = pool.get()?;
     let tx = conn.transaction()?;
     let now = now_ms();
@@ -257,8 +253,7 @@ pub fn restore_version_impl(
     let _ = previous.0;
     tx.commit()?;
 
-    let note = load_note_by_id(&conn, note_id)?
-        .ok_or_else(|| AppError::msg("Note not found"))?;
+    let note = load_note_by_id(&conn, note_id)?.ok_or_else(|| AppError::msg("Note not found"))?;
     Ok(note)
 }
 

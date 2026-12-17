@@ -101,8 +101,20 @@ fn build_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<Men
     };
 
     let new_note = MenuItem::with_id(app, "new-note", "New Note", true, Some("CmdOrCtrl+N"))?;
-    let import_md = MenuItem::with_id(app, "import-markdown", "Import Markdown…", true, None::<&str>)?;
-    let export_md = MenuItem::with_id(app, "export-markdown", "Export Markdown…", true, None::<&str>)?;
+    let import_md = MenuItem::with_id(
+        app,
+        "import-markdown",
+        "Import Markdown…",
+        true,
+        None::<&str>,
+    )?;
+    let export_md = MenuItem::with_id(
+        app,
+        "export-markdown",
+        "Export Markdown…",
+        true,
+        None::<&str>,
+    )?;
 
     #[cfg(not(target_os = "macos"))]
     let file_menu = Submenu::with_items(
@@ -148,10 +160,20 @@ fn build_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<Men
         ],
     )?;
 
-    let command_palette =
-        MenuItem::with_id(app, "command-palette", "Command Palette…", true, Some("CmdOrCtrl+K"))?;
-    let toggle_sidebar =
-        MenuItem::with_id(app, "toggle-sidebar", "Toggle Sidebar", true, Some("CmdOrCtrl+B"))?;
+    let command_palette = MenuItem::with_id(
+        app,
+        "command-palette",
+        "Command Palette…",
+        true,
+        Some("CmdOrCtrl+K"),
+    )?;
+    let toggle_sidebar = MenuItem::with_id(
+        app,
+        "toggle-sidebar",
+        "Toggle Sidebar",
+        true,
+        Some("CmdOrCtrl+B"),
+    )?;
     let focus_mode =
         MenuItem::with_id(app, "focus-mode", "Focus Mode", true, Some("CmdOrCtrl+\\"))?;
     let stats = MenuItem::with_id(app, "stats", "Statistics", true, None::<&str>)?;
@@ -175,7 +197,10 @@ fn build_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<Men
 
     #[cfg(target_os = "macos")]
     {
-        Menu::with_items(app, &[&app_menu, &file_menu, &edit_menu, &view_menu, &help_menu])
+        Menu::with_items(
+            app,
+            &[&app_menu, &file_menu, &edit_menu, &view_menu, &help_menu],
+        )
     }
     #[cfg(not(target_os = "macos"))]
     {

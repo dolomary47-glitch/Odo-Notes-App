@@ -28,11 +28,7 @@ pub struct Paths {
 }
 
 impl Paths {
-    pub fn new(
-        app_data_dir: &Path,
-        app_config_dir: &Path,
-        resource_dir: Option<PathBuf>,
-    ) -> Self {
+    pub fn new(app_data_dir: &Path, app_config_dir: &Path, resource_dir: Option<PathBuf>) -> Self {
         let data_dir = app_data_dir.join("odo");
         let media_dir = data_dir.join("media");
         let exports_dir = data_dir.join("exports");
@@ -188,4 +184,3 @@ impl AppState {
         }
     }
 }
-

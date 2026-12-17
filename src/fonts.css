@@ -1,0 +1,11 @@
+/*
+ * Geist + Geist Mono via Fontsource (replaces next/font/google).
+ * next/font exposed two CSS variables on <body>; Tailwind's `@theme inline`
+ * in index.css maps --font-sans / --font-mono to these variables.
+ */
+:root {
+  --font-geist-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-geist-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo,
+    Monaco, Consolas, "Liberation Mono", monospace;
+}

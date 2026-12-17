@@ -1,0 +1,838 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* ── Odo Brand Variables ─────────────────────────────────────────────── */
+:root {
+  --odo-accent: #3B82F6;
+  --odo-paper: #FFFFFF;
+  --odo-ink: #171717;
+  --note-list: #FDFDFD;
+  --text-muted: #A3A3A3;
+  --text-disabled: #C4C4C4;
+  --selection: #EFF6FF;
+
+  --radius: 0.625rem;
+  --background: #FFFFFF;
+  --foreground: #171717;
+  --card: #FFFFFF;
+  --card-foreground: #171717;
+  --popover: #FFFFFF;
+  --popover-foreground: #171717;
+  --primary: #171717;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F0F0F0;
+  --secondary-foreground: #171717;
+  --muted: #F0F0F0;
+  --muted-foreground: #737373;
+  --accent: #EAEAEA;
+  --accent-foreground: #171717;
+  --destructive: #EF4444;
+  --border: #E4E4E4;
+  --input: #E4E4E4;
+  --ring: #3B82F6;
+  --chart-1: #3B82F6;
+  --chart-2: #22C55E;
+  --chart-3: #F59E0B;
+  --chart-4: #8B5CF6;
+  --chart-5: #06B6D4;
+  --sidebar: #FAFAFA;
+  --sidebar-foreground: #171717;
+  --sidebar-primary: #171717;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #EAEAEA;
+  --sidebar-accent-foreground: #171717;
+  --sidebar-border: #E4E4E4;
+  --sidebar-ring: #3B82F6;
+}
+
+.dark {
+  --odo-accent: #426DF5;
+  --odo-paper: #0B0B0B;
+  --odo-ink: #F2F2F2;
+  --note-list: #111111;
+  --text-muted: #6B6B6B;
+  --text-disabled: #4A4A4A;
+  --selection: rgba(66, 109, 245, 0.38);
+
+  --background: #0B0B0B;
+  --foreground: #F2F2F2;
+  --card: #222222;
+  --card-foreground: #F2F2F2;
+  --popover: #222222;
+  --popover-foreground: #F2F2F2;
+  --primary: #F2F2F2;
+  --primary-foreground: #0B0B0B;
+  --secondary: #222222;
+  --secondary-foreground: #F2F2F2;
+  --muted: #222222;
+  --muted-foreground: #9A9A9A;
+  --accent: #2D2D2D;
+  --accent-foreground: #F2F2F2;
+  --destructive: #EF4444;
+  --border: #2D2D2D;
+  --input: #2D2D2D;
+  --ring: #426DF5;
+  --chart-1: #426DF5;
+  --chart-2: #22C55E;
+  --chart-3: #F59E0B;
+  --chart-4: #8B5CF6;
+  --chart-5: #06B6D4;
+  --sidebar: #171717;
+  --sidebar-foreground: #F2F2F2;
+  --sidebar-primary: #426DF5;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #2D2D2D;
+  --sidebar-accent-foreground: #F2F2F2;
+  --sidebar-border: #2D2D2D;
+  --sidebar-ring: #426DF5;
+}
+
+/* ── Base Styles ──────────────────────────────────────────────────────── */
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-foreground text-foreground antialiased;
+    background-color: var(--odo-paper);
+  }
+  .dark body {
+    background-color: var(--odo-paper);
+  }
+}
+
+/* ── Custom Scrollbar ─────────────────────────────────────────────────── */
+.odo-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: oklch(0.7 0 0 / 30%) transparent;
+}
+.odo-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.odo-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.odo-scroll::-webkit-scrollbar-thumb {
+  background-color: oklch(0.7 0 0 / 30%);
+  border-radius: 999px;
+}
+.odo-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: oklch(0.7 0 0 / 50%);
+}
+.dark .odo-scroll {
+  scrollbar-color: oklch(0.4 0 0 / 50%) transparent;
+}
+.dark .odo-scroll::-webkit-scrollbar-thumb {
+  background-color: oklch(0.4 0 0 / 50%);
+}
+
+/* ── Hidden Scrollbar (Animate UI sidebar + chips) ────────────────────── */
+.no-scrollbar,
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar,
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* ── Selection ────────────────────────────────────────────────────────── */
+::selection {
+  background-color: var(--selection);
+  color: inherit;
+}
+
+/* ── Focus Visible ────────────────────────────────────────────────────── */
+*:focus-visible {
+  outline: 2px solid var(--odo-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ── Toast Animation ──────────────────────────────────────────────────── */
+[data-sonner-toast] {
+  animation: odoToastIn 0.3s ease-out;
+}
+[data-sonner-toast][data-removed] {
+  animation: odoToastOut 0.2s ease-in forwards;
+}
+@keyframes odoToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes odoToastOut {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+}
+
+/* ── Wiki Link ────────────────────────────────────────────────────────── */
+.odo-note-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.85em;
+  background-color: color-mix(in srgb, var(--odo-accent) 12%, transparent);
+  color: var(--odo-accent);
+  text-decoration: none;
+  transition: background-color 0.15s;
+  cursor: pointer;
+}
+.odo-note-link:hover {
+  background-color: color-mix(in srgb, var(--odo-accent) 20%, transparent);
+}
+.dark .odo-note-link {
+  background-color: color-mix(in srgb, var(--odo-accent) 16%, transparent);
+  color: var(--odo-accent);
+}
+.dark .odo-note-link:hover {
+  background-color: color-mix(in srgb, var(--odo-accent) 26%, transparent);
+}
+
+/* ── Preview Styles (Markdown) ────────────────────────────────────────── */
+.odo-preview table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+  font-size: 0.875rem;
+}
+.odo-preview th,
+.odo-preview td {
+  border: 1px solid var(--border);
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+.odo-preview th {
+  background-color: var(--muted);
+  font-weight: 600;
+}
+.odo-preview tr:nth-child(even) {
+  background-color: var(--muted);
+}
+.odo-preview code {
+  background-color: var(--muted);
+  padding: 0.15em 0.4em;
+  border-radius: 4px;
+  font-size: 0.875em;
+  font-family: var(--font-geist-mono);
+}
+.odo-preview pre {
+  background-color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1rem;
+  overflow-x: auto;
+  margin: 1rem 0;
+}
+.odo-preview pre code {
+  background: none;
+  padding: 0;
+  font-size: 0.85em;
+}
+.odo-preview blockquote {
+  border-left: 3px solid var(--odo-accent);
+  padding-left: 1rem;
+  margin: 1rem 0;
+  color: var(--muted-foreground);
+  font-style: italic;
+}
+.odo-preview img {
+  max-width: 100%;
+  border-radius: 8px;
+  margin: 1rem 0;
+}
+.odo-preview a {
+  color: var(--odo-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.odo-preview a:hover {
+  opacity: 0.8;
+}
+.odo-preview hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 1.5rem 0;
+}
+.odo-preview ul,
+.odo-preview ol {
+  padding-left: 1.5rem;
+  margin: 0.5rem 0;
+}
+.odo-preview li {
+  margin: 0.25rem 0;
+}
+.odo-preview h1,
+.odo-preview h2,
+.odo-preview h3,
+.odo-preview h4 {
+  font-weight: 700;
+  margin-top: 1.25rem;
+  margin-bottom: 0.5rem;
+  line-height: 1.3;
+}
+.odo-preview h1 { font-size: 1.5rem; }
+.odo-preview h2 { font-size: 1.25rem; }
+.odo-preview h3 { font-size: 1.1rem; }
+
+/* Task items */
+.odo-preview .odo-task-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.2rem 0;
+}
+.odo-task-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+  margin-top: 3px;
+  position: relative;
+  transition: all 0.15s;
+}
+.odo-task-checkbox:checked {
+  background-color: var(--odo-accent);
+  border-color: var(--odo-accent);
+}
+.odo-task-checkbox:checked::after {
+  content: '';
+  position: absolute;
+  top: 1px;
+  left: 4px;
+  width: 4px;
+  height: 8px;
+  border: solid white;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.odo-task-checkbox:hover {
+  border-color: var(--odo-accent);
+}
+
+/* ── Editor Textarea ──────────────────────────────────────────────────── */
+.odo-editor-textarea {
+  width: 100%;
+  min-height: 100%;
+  resize: none;
+  background: transparent;
+  color: var(--odo-ink);
+  font-size: 1rem;
+  line-height: 1.75;
+  border: none;
+  outline: none;
+  field-sizing: content;
+}
+
+/* ── Paper Texture ─────────────────────────────────────────────────────── */
+.odo-paper-texture {
+  background-image: radial-gradient(circle, var(--border) 0.5px, transparent 0.5px);
+  background-size: 20px 20px;
+}
+
+/* ── Focus Mode ───────────────────────────────────────────────────────── */
+.focus-mode {
+  background-color: var(--odo-paper);
+  transition: background-color 0.4s ease;
+}
+.dark .focus-mode {
+  background-color: oklch(0.12 0 0);
+}
+
+/* Focus progress bar */
+.focus-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 100;
+  background: linear-gradient(90deg, var(--odo-accent), color-mix(in srgb, var(--odo-accent) 55%, #ffffff));
+  animation: focusPulse 2s ease-in-out infinite;
+}
+@keyframes focusPulse {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+
+/* ── Back Button ──────────────────────────────────────────────────────── */
+.back-btn {
+  transition: background-color 0.15s;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+.back-btn:hover {
+  background-color: var(--muted);
+}
+
+/* ── Search Input ─────────────────────────────────────────────────────── */
+.search-input-odo::placeholder {
+  animation: searchPlaceholderPulse 3s ease-in-out infinite;
+}
+@keyframes searchPlaceholderPulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 0.8; }
+}
+
+/* ── Filter Tabs ──────────────────────────────────────────────────────── */
+.filter-tabs-container {
+  position: relative;
+}
+.filter-tabs-container .sliding-indicator {
+  position: absolute;
+  bottom: 0;
+  height: 2px;
+  background-color: var(--odo-accent);
+  border-radius: 1px;
+  transition: left 0.25s ease, width 0.25s ease;
+}
+
+/* ── Note Card States ─────────────────────────────────────────────────── */
+.note-card-trashed {
+  border-color: oklch(0.577 0.245 27.325 / 40%);
+  opacity: 0.7;
+}
+.note-card-pinned {
+  position: relative;
+}
+.note-card-pinned::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--odo-accent);
+}
+
+/* ── Mobile Nav Glass ─────────────────────────────────────────────────── */
+.mobile-nav-glass {
+  background-color: oklch(1 0 0 / 80%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.dark .mobile-nav-glass {
+  background-color: oklch(0.145 0 0 / 80%);
+}
+
+/* ── Empty State Icon ─────────────────────────────────────────────────── */
+.empty-state-icon {
+  animation: emptyBreathing 3s ease-in-out infinite;
+}
+@keyframes emptyBreathing {
+  0%, 100% { transform: scale(1); opacity: 0.8; }
+  50% { transform: scale(1.05); opacity: 1; }
+}
+
+/* ── Audio Waveform Equalizer Pulse ───────────────────────────────────── */
+/* The bar under the playhead of the inline audio player bounces softly
+   while the clip is playing. */
+@keyframes odo-eq {
+  0%, 100% { transform: scaleY(0.55); }
+  50% { transform: scaleY(1.12); }
+}
+
+/* ── Print Styles ─────────────────────────────────────────────────────── */
+@media print {
+  nav,
+  .mobile-nav-glass,
+  aside,
+  .back-btn,
+  .search-input-odo,
+  .filter-tabs-container,
+  .focus-progress,
+  [data-sonner-toaster] {
+    display: none !important;
+  }
+  body {
+    background: white !important;
+    color: black !important;
+  }
+  .odo-editor-textarea {
+    resize: none;
+    overflow: visible;
+  }
+}
+
+/* ── Rich WYSIWYG editor (TipTap surface) ─────────────────────────────── */
+
+.odo-rte-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.odo-rte-content {
+  flex: 1 0 auto;
+  padding: 1rem 1.25rem 7rem;
+  outline: none;
+  cursor: text;
+  font-size: 15px;
+  line-height: 1.75;
+  caret-color: var(--foreground);
+}
+
+.odo-rte-content > * + * {
+  margin-top: 0.35em;
+}
+
+.odo-rte-content p {
+  margin: 0.2em 0;
+}
+
+.odo-rte-content h1 {
+  font-size: 1.65rem;
+  font-weight: 700;
+  line-height: 1.3;
+  margin: 0.85em 0 0.3em;
+}
+
+.odo-rte-content h2 {
+  font-size: 1.32rem;
+  font-weight: 600;
+  line-height: 1.35;
+  margin: 0.8em 0 0.28em;
+}
+
+.odo-rte-content h3 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 0.7em 0 0.25em;
+}
+
+.odo-rte-content h4,
+.odo-rte-content h5,
+.odo-rte-content h6 {
+  font-size: 0.98rem;
+  font-weight: 600;
+  margin: 0.65em 0 0.22em;
+}
+
+.odo-rte-content ul {
+  list-style: disc;
+  padding-left: 1.5rem;
+}
+
+.odo-rte-content ol {
+  list-style: decimal;
+  padding-left: 1.5rem;
+}
+
+.odo-rte-content li {
+  margin: 0.15em 0;
+}
+
+.odo-rte-content li > p {
+  margin: 0;
+}
+
+.odo-rte-content ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 0.15rem;
+}
+
+.odo-rte-content ul[data-type='taskList'] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+}
+
+.odo-rte-content ul[data-type='taskList'] li > label {
+  margin-top: 0.32em;
+  flex-shrink: 0;
+}
+
+.odo-rte-content ul[data-type='taskList'] input[type='checkbox'] {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--odo-accent);
+  cursor: pointer;
+}
+
+.odo-rte-content ul[data-type='taskList'] li[data-checked='true'] > div {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--muted-foreground) 45%, transparent);
+}
+
+.odo-rte-content pre {
+  background: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  padding: 0.8rem 1rem;
+  overflow-x: auto;
+  font-size: 0.85em;
+  line-height: 1.6;
+  margin: 0.6em 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+}
+
+.odo-rte-content code {
+  background: var(--muted);
+  border-radius: 0.3em;
+  padding: 0.12em 0.35em;
+  font-size: 0.875em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+}
+
+.odo-rte-content pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+
+.odo-rte-content blockquote {
+  border-left: 3px solid var(--odo-accent);
+  padding-left: 0.9rem;
+  margin: 0.6em 0;
+  color: var(--muted-foreground);
+  font-style: italic;
+}
+
+.odo-rte-content blockquote p {
+  margin: 0.25em 0;
+}
+
+.odo-rte-content hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 1.1em 0;
+}
+
+.odo-rte-content img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.75rem;
+  margin: 0.5em 0;
+  border: 1px solid var(--border);
+}
+
+.odo-rte-content audio {
+  width: 100%;
+  margin: 0.4em 0;
+}
+
+.odo-rte-content .odo-wikilink {
+  color: var(--odo-accent);
+  cursor: pointer;
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.odo-rte-content .odo-wikilink:hover {
+  text-decoration: underline;
+}
+
+.odo-rte-content a:not(.odo-wikilink) {
+  color: var(--odo-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.odo-rte-content mark {
+  background: color-mix(in srgb, var(--odo-accent) 28%, transparent);
+  color: inherit;
+  border-radius: 0.2em;
+  padding: 0 0.12em;
+}
+
+.odo-rte-content .tableWrapper {
+  overflow-x: auto;
+  margin: 0.6em 0;
+}
+
+.odo-rte-content table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.92em;
+}
+
+.odo-rte-content th,
+.odo-rte-content td {
+  border: 1px solid var(--border);
+  padding: 0.45rem 0.7rem;
+  text-align: left;
+  vertical-align: top;
+  position: relative;
+  min-width: 6rem;
+}
+
+.odo-rte-content th {
+  background: color-mix(in srgb, var(--muted) 65%, transparent);
+  font-weight: 600;
+}
+
+.odo-rte-content .selectedCell:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--odo-accent) 16%, transparent);
+  pointer-events: none;
+}
+
+.odo-rte-content .is-editor-empty:first-of-type::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
+}
+
+/* ── App Boot Loader (Odo face) ───────────────────────────────────────────── */
+.odo-boot-eye1,
+.odo-boot-eye2,
+.odo-boot-mouth1,
+.odo-boot-mouth2 {
+  animation: odoBootEye1 3s ease-in-out infinite;
+}
+.odo-boot-eye1,
+.odo-boot-eye2 {
+  transform-origin: 64px 64px;
+}
+.odo-boot-eye2 {
+  animation-name: odoBootEye2;
+}
+.odo-boot-mouth1 {
+  animation-name: odoBootMouth1;
+}
+.odo-boot-mouth2 {
+  animation-name: odoBootMouth2;
+  visibility: hidden;
+}
+
+@keyframes odoBootEye1 {
+  from {
+    transform: rotate(-260deg) translate(0, -56px);
+  }
+  50%,
+  60% {
+    animation-timing-function: cubic-bezier(0.17, 0, 0.58, 1);
+    transform: rotate(-40deg) translate(0, -56px) scale(1);
+  }
+  to {
+    transform: rotate(225deg) translate(0, -56px) scale(0.35);
+  }
+}
+@keyframes odoBootEye2 {
+  from {
+    transform: rotate(-260deg) translate(0, -56px);
+  }
+  50% {
+    transform: rotate(40deg) translate(0, -56px) rotate(-40deg) scale(1);
+  }
+  52.5% {
+    transform: rotate(40deg) translate(0, -56px) rotate(-40deg) scale(1, 0);
+  }
+  55%,
+  70% {
+    animation-timing-function: cubic-bezier(0, 0, 0.28, 1);
+    transform: rotate(40deg) translate(0, -56px) rotate(-40deg) scale(1);
+  }
+  to {
+    transform: rotate(150deg) translate(0, -56px) scale(0.4);
+  }
+}
+@keyframes odoBootMouth1 {
+  from {
+    animation-timing-function: ease-in;
+    stroke-dasharray: 0 351.86;
+    stroke-dashoffset: 0;
+  }
+  25% {
+    animation-timing-function: ease-out;
+    stroke-dasharray: 175.93 351.86;
+    stroke-dashoffset: 0;
+  }
+  50% {
+    animation-timing-function: steps(1, start);
+    stroke-dasharray: 175.93 351.86;
+    stroke-dashoffset: -175.93;
+    visibility: visible;
+  }
+  75%,
+  to {
+    visibility: hidden;
+  }
+}
+@keyframes odoBootMouth2 {
+  from {
+    animation-timing-function: steps(1, end);
+    visibility: hidden;
+  }
+  50% {
+    animation-timing-function: ease-in-out;
+    visibility: visible;
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -351.86;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .odo-boot-eye1,
+  .odo-boot-eye2,
+  .odo-boot-mouth1,
+  .odo-boot-mouth2 {
+    animation: none;
+  }
+}

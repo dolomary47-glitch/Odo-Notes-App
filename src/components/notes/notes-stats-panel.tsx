@@ -172,7 +172,10 @@ function ActivityHeatmap({ activity }: { activity: ActivityResponse }) {
                         aria-label={`${day.words} words on ${formatDateLabel(day.date)}`}
                       />
                     ) : (
-                      <div key={`${wi}-${di}`} className="h-[11px] w-[11px] rounded-[2px]" />
+                      <div
+                        key={`${wi}-${di}`}
+                        className="h-[11px] w-[11px] rounded-[2px] bg-muted"
+                      />
                     )
                   )}
                 </div>

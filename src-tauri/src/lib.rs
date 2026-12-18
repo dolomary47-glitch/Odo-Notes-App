@@ -67,7 +67,6 @@ fn import_legacy_if_needed(db_path: &Path) {
     }
 }
 
-
 /// Platform-aware PDF print preview helper is exposed through `files_open_print_preview`
 /// (HTML written to `{data_dir}/odo/exports` and opened in the system browser).
 
@@ -155,6 +154,8 @@ pub fn run() {
             versions::versions_delete,
             versions::versions_restore,
             media::media_upload,
+            media::media_info,
+            media::media_read,
             dictation::dictation_transcribe,
             files::files_read_text,
             files::files_write_text,

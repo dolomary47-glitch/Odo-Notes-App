@@ -17,25 +17,25 @@
 | 4 | **Trash semantics** — soft delete, restore, bulk delete, permanent delete, confirmations | ✅ Works | Soft trash via `notes_update {isTrashed:true}`; restore via `notes_restore` (rehydrated note returned, `updatedAt` bumped); `notes_bulk_delete(ids, permanent)`; permanent delete via `notes_delete`. Alert-dialog confirmations unchanged. See §5 for the `DELETE` semantics note. |
 | 5 | **Persistence** — `localStorage['odo-sort-by']`, `localStorage['odo:view-mode']`, drag-reorder | ✅ Works | Sort + view-mode keys unchanged; drag-reorder persists through transactional `notes_reorder(ids)`. |
 | 6 | **Search** — FTS5 upgraded, substring fallback kept | ✅ Works | Below `search.ftsThreshold` (default 500) the store keeps the instant client-side substring filter; at/above the threshold the same search box calls `search_notes` → FTS5 `MATCH` with sanitized prefix tokens ranked by `bm25()`; automatic `LIKE` fallback if FTS5 is unavailable; `mode` returned for debugging. |
-| 7 | **Media** — images & audio ≤ 25 MB, paste/drop/picker, markdown embed, media popover | ✅ Works | Uploads flow through raw-bytes `invoke('media_upload')` (headers `x-filename`, `x-mime-type`, no base64 JSON); size capped at 25 MB; files stored at `{data_dir}/odo/media/{id}.{ext}` + `MediaFile` row; streamed by the `odo-media://` protocol with `Accept-Ranges: bytes`, `206` partial responses, `416` for bad ranges, and `404`/`405` handling. Legacy `Media` BLOB rows still served as fallback. Markdown stays `![alt](odo-media://{id})` / `![audio: name](odo-media://{id})`. |
+| 7 | **Media** — images & audio ≤ 25 MB, paste/drop/picker, markdown embed, media popover | ✅ Works | Uploads flow through raw-bytes `invoke('media_upload')` (headers `x-filename`, `x-mime-type`, no base64 JSON); size capped at 25 MB; files stored at `{data_dir}/odo/media/{id}.{ext}` + `MediaFile` row; streamed by the `odo-media://` protocol with `Accept-Ranges: bytes`, `206` partial responses, `416` for bad ranges, and `404`/`405` handling. Legacy `Media` BLOB rows still served as fallback. Markdown stays `![alt](odo-media://{id})` / `![audio: name](odo-media://{id})`. Audio playback reads metadata/bytes via `media_info`/`media_read` IPC and plays from a typed `blob:` URL (WebKitGTK refuses `<audio>` custom-scheme URLs); see §5 item 15. |
 | 8 | **Dictation** — MediaRecorder → transcription → insert at caret, timer, word-count toasts, permission-denied handling | ✅ Works (code path; model must be supplied by owner) | UI unchanged. Blob sent as raw IPC bytes to `dictation_transcribe`; Rust decodes webm/ogg/m4a/mp3/wav/flac via Symphonia (16 kHz mono f32) and runs `whisper-rs`; default provider `whisper-local`; HTTP provider seam (`http` / `whisper-http` / `zai-asr`) implemented with `reqwest`. WAV + compressed webm/ogg/m4a decode tests pass. Whisper model is **not bundled** — see §6. |
-| 9 | **Keyboard shortcuts** — Ctrl+N, Ctrl+K, Ctrl+B, Ctrl+\, Shift+Esc, Esc, `?`, `[[` autocomplete | ✅ Works | All JS handlers preserved from source; additionally wired to native menu accelerators emitting `odo:menu` events (`new-note`, `command-palette`, `toggle-sidebar`, `focus-mode`, `shortcuts`, `stats`, `graph`, `import-markdown`, `export-markdown`). |
+| 9 | **Keyboard shortcuts** — Ctrl+N, Ctrl+K, Ctrl+B, Ctrl+\, Shift+Esc, Esc, `?`, `[[` autocomplete | ✅ Works | All JS handlers preserved from source; native menu accelerators were removed with the custom menu (see Desktop integration below). |
 | 10 | **Import** `.md/.markdown/.txt` — native open dialog (web input kept as fallback) | ✅ Works | `pickMarkdownFiles()` → `dialog.open({multiple:true})` → Rust `files_read_text`; creates notes through the same store action. Hidden `<input type=file>` fallback remains for non-Tauri environments. |
 | 11 | **Export `.md`** — native save dialog + fs write; **PDF** — print pipeline | ✅ Works | `.md`: `saveMarkdownFile()` → `dialog.save()` → Rust `files_write_text`. PDF: `exportPdf(title, html)` → `files_open_print_preview` writes auto-print HTML to `{dataDir}/odo/exports/` (last 20 kept) and opens it in the system browser via `opener`, which triggers the native print/PDF dialog — the documented §9.2 cross-platform fallback behind one function. |
 | 12 | **Templates** — six core templates, exact names/descriptions/accent colors | ✅ Works | `src/lib/note-templates.ts` is byte-identical to the source (`cmp` verified). |
 | 13 | **Welcome note** — port verbatim, seed when notes table is empty (moves to Rust on first launch) | ✅ Works | `src/lib/welcome-note.ts` byte-identical (`cmp` verified). Rust migration `0006_welcome_seed` seeds the exact title/content only when the DB has zero notes and records activity like the source; the frontend store keeps its safety-net seeding. |
 | 14 | **Themes** — light default, dark mode, 700 ms circular reveal, native titlebar sync | ✅ Works | `next-themes` + `react-theme-switch-animation` unchanged; `NativeThemeSync` calls `window_set_theme` so the native titlebar follows light/dark. |
-| 15 | **Focus mode** | ✅ Works | UI logic unchanged; also exposed from the View menu / Ctrl+\. |
-| 16 | **Command palette** | ✅ Works | UI unchanged; also exposed from the View menu / Ctrl+K. |
+| 15 | **Focus mode** | ✅ Works | UI logic unchanged; shortcut Ctrl+\ stays in the JS keyboard handler. |
+| 16 | **Command palette** | ✅ Works | UI unchanged; shortcut Ctrl+K stays in the JS keyboard handler. |
 | 17 | **Knowledge graph** — nodes/edges incl. ghost resolution, case-insensitive dedupe | ✅ Works | Built in Rust (`links.rs` + `commands/graph.rs`) on demand, memoized in `AppState`, invalidated on note/folder/version mutation; d3-force rendering unchanged. |
-| 18 | **Statistics & streaks** — days, current/longest streak, totals, active days | ✅ Works | Computed in Rust (`stats.rs` + `activity.rs`); "today inactive doesn't break current streak" covered by test. Panel UI unchanged. |
+| 18 | **Statistics & streaks** — days, current/longest streak, totals, active days | ✅ Works | Computed in Rust (`stats.rs` + `activity.rs`); "today inactive doesn't break current streak" covered by test. Panel UI unchanged except visible inactive heatmap cells in both themes (§5 item 16). |
 
 ### Desktop integration upgrades (§9.4)
 
 | Feature | Status | Notes |
 |---|---|---|
 | Native window title sync (`${note.title} — Odo Notes`) | ✅ Implemented | `setWindowTitle` → `window_set_title`. |
-| Native menu (File / Edit / View / Help; macOS app menu) | ✅ Implemented | Edit menu provides native undo/redo/cut/copy/paste/select-all roles (important on macOS); File/View emit `odo:menu` actions. |
+| Native menu (File / Edit / View / Help; macOS app menu) | 🚫 Removed | Removed entirely on all platforms per user decision; keyboard shortcuts remain handled in React. |
 | Window state restore (size/position) | ✅ Implemented | `tauri-plugin-window-state` registered. OS verification pending. |
 | Single instance — second launch focuses existing window | ✅ Implemented | `tauri-plugin-single-instance` registered on desktop targets; unminimizes/shows/focuses `main`. |
 | OS-origin drag & drop | ✅ Implemented | `dragDropEnabled: true`; `onOsFileDrop` uses `getCurrentWebview().onDragDropEvent`; `.md` files import as notes, media files dispatch into the editor's drop path. |
@@ -73,7 +73,7 @@ comments mention the old paths).
 | `/api/tags` (+CRUD) | `tags_list/create/update/delete` | `tagsList/Create/Update/Delete` |
 | `/api/graph` | `graph_data` | `graphData` |
 | `/api/stats/activity` | `stats_activity` | `statsActivity` |
-| `POST /api/media`, `GET /api/media/[id]` | `media_upload`, `odo-media://` protocol | `mediaUpload`, `mediaUrl`, `resolveMediaUrl` |
+| `POST /api/media`, `GET /api/media/[id]` | `media_upload`, `media_info`, `media_read`, `odo-media://` protocol | `mediaUpload`, `mediaUrl`, `resolveMediaUrl`, `mediaInfo`, `mediaRead`, `resolveAudioSource` |
 | `POST /api/dictation` | `dictation_transcribe` | `dictationTranscribe` |
 | — (new) | `search_notes` | `searchNotes` |
 | — (new) | `config_get` | `getAppConfig` |
@@ -102,13 +102,13 @@ comments mention the old paths).
 
 | Gate | Result | Detail |
 |---|---|---|
-| `cargo test --lib` (in `src-tauri`) | ✅ **32 passed, 0 failed** | Covers real-DB migration/backup/zero data loss, URL rewrite idempotency, FTS5 triggers + LIKE fallback + query sanitizer, CRUD/filters/hydration, trash/restore/bulk delete/reorder, tag/folder cascades, snapshot 5-min rule, cap 50, restore-snapshot-first, streak math, graph ghost nodes/degrees, backlinks excerpts, activity upserts, media range parser/URI forms/upload validation/protocol 200-206-416-404-405/legacy BLOB fallback, markdown IO + auto-print injection, dictation WAV + webm/ogg/m4a decode/resample, config + model resolution. |
-| `npm test` (vitest) | ✅ **34 passed** | `src/lib/__tests__/tauri-api.test.ts`: bridge command names/payloads, response unwrapping, raw-byte IPC headers, media URL helpers, file dialog flows, env-gated behaviors with mocked Tauri modules. |
+| `cargo test --lib` (in `src-tauri`) | ✅ **33 passed, 0 failed** | Covers real-DB migration/backup/zero data loss, URL rewrite idempotency, FTS5 triggers + LIKE fallback + query sanitizer, CRUD/filters/hydration, trash/restore/bulk delete/reorder, tag/folder cascades, snapshot 5-min rule, cap 50, restore-snapshot-first, streak math, graph ghost nodes/degrees, backlinks excerpts, activity upserts, media range parser/URI forms/upload validation/protocol 200-206-416-404-405/legacy BLOB fallback/media info + raw-byte reads, markdown IO + auto-print injection, dictation WAV + webm/ogg/m4a decode/resample, config + model resolution. |
+| `npm test` (vitest) | ✅ **39 passed** | `src/lib/__tests__/tauri-api.test.ts`: bridge command names/payloads, response unwrapping, raw-byte IPC headers, media URL/id helpers, audio IPC blob loader + release, file dialog flows, env-gated behaviors with mocked Tauri modules. |
 | `npm run build` (Vite) | ✅ Success | Production bundle emitted to `dist/` (no Node runtime in app). |
 | `cargo check --lib` | ✅ Clean | 0 warnings. |
 | `cargo build` (debug) | ✅ Success | Desktop binary builds cleanly on Linux (webkit2gtk-4.1). |
 | `cargo build --release` | ✅ Success | Optimized binary built in 5m24s on Linux; release binary ≈ 20 MB (~19.8 MB measured). Platform installers still require platform-specific CI; installer size (< 40 MB per target) and cold start (< 300 ms) are unverified from this Linux environment. |
-| `cargo test` (full target) | ✅ Success | Same 32 lib tests; no separate integration tests (fixtures under `src-tauri/tests/fixtures` are used by the lib tests; generated with ffmpeg). |
+| `cargo test` (full target) | ✅ Success | Same 33 lib tests; no separate integration tests (fixtures under `src-tauri/tests/fixtures` are used by the lib tests; generated with ffmpeg). |
 | `grep fetch('/api` in `src/` | ✅ Zero calls | Only comments reference old endpoints; all transport in `src/lib/tauri-api.ts`. |
 | Direct `@tauri-apps/*` imports outside bridge | ✅ None | Only the bridge and its unit test import Tauri modules. |
 | Source app untouched | ✅ Verified | `source of truth/Odo notes` is read-only reference; no edits made. |
@@ -132,7 +132,7 @@ comments mention the old paths).
 3. **`DELETE /api/notes/[id]` semantics follow the source code, not the brief's "soft-delete" label.** The source route hard-deletes (`db.note.delete`), while trash is applied through `PUT` with `isTrashed: true`. `notes_delete` therefore hard-deletes, and `notes_bulk_delete(ids, permanent)` defaults `permanent = true` to match the source `deleteMany`; passing `permanent: false` performs a soft-trash for bulk actions. Bulk-delete from trash stays permanent.
 4. **`notes_reorder` is transactional.** The source updated rows one by one without a transaction; the Rust port wraps the update in one transaction and rolls back if an id is missing (atomicity improvement; API shape unchanged).
 5. **PDF export uses the documented fallback uniformly.** Instead of WebView2-only `window.print()`, every platform writes auto-print HTML into `{dataDir}/odo/exports/` and opens it with the system browser via `opener`; last 20 exports are pruned. This is the brief's §9.2 fallback behind one function.
-6. **Windows custom-scheme URL/CSP caveat.** `mediaUrl()` emits `odo-media://localhost/{id}` on Windows and `odo-media://{id}` elsewhere; Rust accepts `odo-media://{id}`, `odo-media://localhost/{id}`, and `http(s)://odo-media.localhost/{id}`. The CSP string is kept verbatim from the brief (`img-src 'self' blob: data: odo-media:; media-src 'self' blob: odo-media:`). On Windows, WebView2 may resolve the custom scheme as `http://odo-media.localhost/...`; if media fails to load there, add `http://odo-media.localhost` (and `https://odo-media.localhost`) to `img-src`/`media-src` in `tauri.conf.json`. Needs Windows verification.
+6. **Windows custom-scheme URL/CSP caveat (images).** `mediaUrl()` emits `odo-media://localhost/{id}` on Windows and `odo-media://{id}` elsewhere; Rust accepts `odo-media://{id}`, `odo-media://localhost/{id}`, and `http(s)://odo-media.localhost/{id}`. The CSP string is kept verbatim from the brief (`img-src 'self' blob: data: odo-media:; media-src 'self' blob: odo-media:`). On Windows, WebView2 may resolve the custom scheme as `http://odo-media.localhost/...`; if images fail to load there, add `http://odo-media.localhost` (and `https://odo-media.localhost`) to `img-src` in `tauri.conf.json`. Audio is unaffected on all platforms because it plays from IPC-loaded `blob:` URLs (§5 item 15). Needs Windows verification.
 7. **`fs` and `opener` plugins are Rust-side only.** Both are initialized and the brief's `fs` capability permissions are retained, but the frontend performs all file IO through Rust commands (native dialogs + direct Rust fs), so no `fs` JS calls or `opener:default` capability exist. Least privilege is strictly narrower than the brief.
 8. **Timestamps** remain epoch-ms integers on disk and are serialized to ISO-8601 strings (`YYYY-MM-DDTHH:MM:SS.sssZ`) in DTOs to match Prisma JSON. Reordering/undo/redo and year-rollover edge cases are ported per source, with the reorder transaction deviation noted in §5 item 4.
 9. **Legacy DB discovery is automatic** (`ODO_LEGACY_DB` env, `custom.db` beside the exe, `db/custom.db`, `resources/custom.db`). The optional "ask via open dialog" first-run prompt is not implemented; the automatic import covers the documented paths.
@@ -141,6 +141,8 @@ comments mention the old paths).
 12. **`notes_get` returns null instead of throwing for missing notes** (bridge maps errors to `{note: null}` consistent with the store's expectations on deleted/missing notes).
 13. **Typecheck errors are pre-existing upstream** (see §4); fixed nothing in source logic to keep parity. If strict typecheck is required for CI, the 12 errors (10 in `src/components/notes/knowledge-graph.tsx`, 1 in `notes-stats-panel.tsx`, 1 in `ui/toast.tsx`) can be resolved with type-only fixes without visual changes.
 14. **Capabilities CSP `style-src 'unsafe-inline'`** etc. are exactly the brief's §4.1 string; no extra plugins (no shell, no http, no arbitrary fs scope).
+15. **Audio playback loads IPC bytes into typed `blob:` URLs.** WebKitGTK refuses to feed `<audio>` from custom URI schemes (`odo-media://`) even with valid range/206 responses. `resolveAudioSource()` reads metadata/bytes via `media_info`/`media_read` (raw IPC, no base64/fetch) and wraps them in a `Blob` with the stored MIME type and an object URL; both the rich-editor waveform card and media-popover preview use it and revoke URLs on change/unmount. Stored markdown and `odo-media://` protocol serving stay canonical (`![audio: name](odo-media://{id})`); external audio URLs pass through untouched; images keep using `odo-media://`. The waveform card also syncs duration from `durationchange`/`canplay`/`timeupdate` because WebKitGTK reports `duration === 0` initially at `loadedmetadata` for larger MP3s. Verified in the desktop app (audio plays to the PulseAudio sink) and with the exact app CSP in a WebKitGTK harness (`canplaythrough`).
+16. **Activity Heatmap inactive cells are visible in both themes.** The source palette used `bg-muted` for zero-activity cells, which equals the dark sheet/card background (`#222`), making the grid invisible. Zero-activity days now use `bg-neutral-200 dark:bg-neutral-700`; active levels use `green-300/400/500/600` in light mode and `green-800/700/600/500` in dark mode. The 365-day continuous data window is unchanged; null week-padding cells stay transparent.
 
 ---
 
@@ -155,7 +157,7 @@ comments mention the old paths).
 | **Bundle identifier** `app.odo.notes` | `src-tauri/tauri.conf.json` | `app.odo.notes` (per brief) | Keep or change before first release; changing it moves app data dirs. |
 | **Installer build verification** | CI with platform runners | Targets configured: `nsis`, `msi`, `dmg`, `appimage`, `deb` | Build on Windows/macOS/Linux CI, verify each installer is < 40 MB (requirement) and test install/launch/upgrade. |
 | **Manual OS QA matrix** | Release checklist (§7) | Not executed in this environment | Run on Windows 10/11, macOS 13+, Linux (X11 + Wayland). |
-| **Windows media CSP check** | `tauri.conf.json` `app.security.csp` | Brief string verbatim | Verify `odo-media://` audio/image loading and audio seeking on WebView2; if `http://odo-media.localhost` is used, extend `img-src`/`media-src`. |
+| **Windows media CSP check** | `tauri.conf.json` `app.security.csp` | Brief string verbatim | Audio uses IPC `blob:` URLs and is unaffected; verify `odo-media://` image loading and audio seeking on WebView2; if `http://odo-media.localhost` is used for images, extend `img-src`. |
 
 ---
 
@@ -172,13 +174,14 @@ Run on **Windows 10/11 (WebView2)**, **macOS 13+ (WKWebView)**, **Linux (WebKitG
 - [ ] Trash: soft delete, restore, bulk delete, empty trash confirmation, permanent delete.
 - [ ] Sort persistence, view-mode persistence, drag-reorder persistence after relaunch.
 - [ ] Themes: light/dark toggle with 700 ms circular reveal; native titlebar follows.
-- [ ] Media: image/audio ≤ 25 MB via paste, editor drop, file picker; > 25 MB rejected with message; audio waveform playback **and seek** over `odo-media://`.
+- [ ] Media: image/audio ≤ 25 MB via paste, editor drop, file picker; > 25 MB rejected with message; audio waveform playback **and seek** (including audio attached immediately after upload), plus media-popover audio chip preview.
+- [ ] Statistics: Activity Heatmap shows distinguishable active vs inactive cells in both light and dark themes.
 - [ ] Dictation on each OS: record (webm/opus or m4a per platform), timer, cancel, transcribe, insert at caret, word-count toast, permission-denied message. Local model and HTTP provider.
 - [ ] Import `.md/.markdown/.txt` via native multi-select dialog and OS drag-drop; Export `.md` via native save dialog; PDF export opens print dialog.
 - [ ] Keyboard shortcuts: Ctrl/Cmd+N, Ctrl/Cmd+K, Ctrl/Cmd+B, Ctrl/Cmd+\, Shift+Esc, Esc, `?`, `[[` autocomplete.
 - [ ] Templates insert correctly; command palette actions; focus mode; knowledge graph; statistics.
 - [ ] Window state (size/position) restored after relaunch; second instance focuses the first window.
-- [ ] Native menu actions (New Note, Import/Export Markdown, Command Palette, Toggle Sidebar, Focus Mode, Statistics, Knowledge Graph, Shortcuts) and macOS Edit menu roles.
+- [ ] JS keyboard shortcuts (New Note, Command Palette, Toggle Sidebar, Focus Mode, Statistics, Knowledge Graph, Shortcuts, Import/Export Markdown); no native custom menu is present.
 - [ ] External links open in system browser; copy buttons write to clipboard.
 - [ ] Side-by-side screenshots web vs desktop match in light and dark themes (no redesign).
 - [ ] Installer size < 40 MB per target; no Node runtime present.
@@ -187,8 +190,9 @@ Run on **Windows 10/11 (WebView2)**, **macOS 13+ (WKWebView)**, **Linux (WebKitG
 
 ## 8. Final verification addendum
 
-- `cargo test --lib`: **32 passed, 0 failed** (final run after all edits).
-- `npm test`: **34 passed** (final run after all edits).
+- `cargo test --lib`: **33 passed, 0 failed** (final run after all edits).
+- `npm test`: **39 passed** (final run after all edits).
 - `npm run build`: success (Vite production bundle).
 - `cargo check --lib`: clean, zero warnings.
+- WebKitGTK harness with app CSP: typed `blob:` audio reached `canplaythrough` with duration metadata while custom-scheme `<audio>` failed with error code 4.
 - Release build (`tauri build --no-bundle`) and measured release binary size: see below once the local release compile completes; installers still require platform-specific CI.

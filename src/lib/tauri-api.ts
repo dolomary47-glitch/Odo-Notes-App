@@ -119,6 +119,20 @@ export interface UploadedMedia {
   size: number;
 }
 
+export interface MediaInfo {
+  id: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+}
+
+export interface ResolvedAudioSource {
+  /** URL suitable for `<audio src>`. */
+  url: string;
+  /** Releases any temporary object URL; no-op for direct/external URLs. */
+  release: () => void;
+}
+
 export interface DictationResponse {
   text: string;
   words: number;
@@ -214,6 +228,57 @@ export function resolveMediaUrl(src: string | null | undefined): string {
   const m = /^odo-media:\/\/(?:localhost\/)?(.+)$/.exec(src);
   if (!m) return src;
   return `${MEDIA_SCHEME}://localhost/${m[1]}`;
+}
+
+/**
+ * Extract the media row id from any supported custom-scheme reference:
+ * `odo-media://{id}`, `odo-media://localhost/{id}`, or
+ * `http(s)://odo-media.localhost/{id}`. Returns null for external URLs.
+ */
+export function mediaIdFromUrl(src: string | null | undefined): string | null {
+  if (!src) return null;
+  const clean = src.trim().split(/[?#]/, 1)[0];
+  const lower = clean.toLowerCase();
+  let rest: string;
+  if (lower.startsWith(`${MEDIA_SCHEME}://`)) {
+    rest = clean.slice(`${MEDIA_SCHEME}://`.length);
+  } else if (lower.startsWith('http://odo-media.localhost/')) {
+    rest = clean.slice('http://odo-media.localhost/'.length);
+  } else if (lower.startsWith('https://odo-media.localhost/')) {
+    rest = clean.slice('https://odo-media.localhost/'.length);
+  } else if (
+    lower === 'http://odo-media.localhost' ||
+    lower === 'https://odo-media.localhost'
+  ) {
+    rest = '';
+  } else {
+    return null;
+  }
+
+  rest = rest.replace(/^\/+/, '');
+  if (/^localhost(?:\/|$)/i.test(rest)) {
+    rest = rest.slice('localhost'.length).replace(/^\/+/, '');
+  }
+  const segment = rest.split('/')[0] ?? '';
+  if (!segment) return null;
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+function toUint8Array(
+  result: ArrayBuffer | ArrayBufferView | number[]
+): Uint8Array<ArrayBuffer> {
+  if (result instanceof ArrayBuffer) return new Uint8Array(result);
+  if (ArrayBuffer.isView(result)) {
+    const view = result as ArrayBufferView;
+    const copy = new Uint8Array(view.byteLength);
+    copy.set(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
+    return copy;
+  }
+  return Uint8Array.from(result as number[]);
 }
 
 // ── Config ──────────────────────────────────────────────────────────────────
@@ -430,6 +495,43 @@ export async function mediaUpload(file: File): Promise<UploadedMedia> {
   };
 }
 
+/** Read metadata for a stored media row (filename, MIME type, size). */
+export async function mediaInfo(id: string): Promise<MediaInfo> {
+  return invoke<MediaInfo>('media_info', { id });
+}
+
+/** Read a stored media row's raw bytes via IPC. */
+export async function mediaRead(id: string): Promise<Uint8Array<ArrayBuffer>> {
+  const result = await invoke<ArrayBuffer | number[]>('media_read', { id });
+  return toUint8Array(result);
+}
+
+/**
+ * Resolve a stored media URL into something an `<audio>` element can play.
+ *
+ * WebKitGTK refuses to load `<audio>` directly from custom URI schemes even
+ * with valid range responses, so media-library references are fetched over
+ * IPC and wrapped in a typed `blob:` URL. External URLs pass through
+ * unchanged, and non-Tauri/dev environments keep the platform media URL.
+ */
+export async function resolveAudioSource(
+  src: string | null | undefined
+): Promise<ResolvedAudioSource> {
+  const raw = (src ?? '').trim();
+  if (!raw) return { url: '', release: () => {} };
+  const id = mediaIdFromUrl(raw);
+  if (!id) return { url: raw, release: () => {} };
+  if (!isTauriEnv()) {
+    return { url: resolveMediaUrl(raw), release: () => {} };
+  }
+
+  const [info, bytes] = await Promise.all([mediaInfo(id), mediaRead(id)]);
+  const mimeType = (info.mimeType || '').trim() || 'application/octet-stream';
+  const blob = new Blob([bytes], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  return { url, release: () => URL.revokeObjectURL(url) };
+}
+
 // ── Dictation ───────────────────────────────────────────────────────────────
 
 /** Send recorded audio bytes to the Rust ASR pipeline; returns `{text, words, provider}`. */
@@ -504,14 +606,7 @@ export async function onOsFileDrop(
 /** Read an arbitrary file as raw bytes via Rust (OS-origin media drop). */
 export async function readFileBytes(path: string): Promise<Uint8Array<ArrayBuffer>> {
   const result = await invoke<ArrayBuffer | number[]>('files_read_bytes', { path });
-  if (result instanceof ArrayBuffer) return new Uint8Array(result);
-  if (ArrayBuffer.isView(result)) {
-    const view = result as ArrayBufferView;
-    const copy = new Uint8Array(view.byteLength);
-    copy.set(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
-    return copy;
-  }
-  return Uint8Array.from(result as number[]);
+  return toUint8Array(result);
 }
 
 /**

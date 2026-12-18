@@ -35,6 +35,7 @@ import { Pause, Play, Repeat } from 'lucide-react';
 import { Table as TableIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/tauri-api';
+import { useAudioSource } from '@/hooks/use-media-audio';
 
 /**
  * Image extension with platform-aware `odo-media://` resolution in the
@@ -272,7 +273,12 @@ function buildWaveform(name: string): number[] {
 }
 
 function WaveformAudioCard({ node, selected }: NodeViewProps) {
-  const src = resolveMediaUrl((node.attrs.src as string | null) ?? '');
+  const rawSrc = (node.attrs.src as string | null) ?? '';
+  const {
+    src,
+    loading: sourceLoading,
+    error: sourceError,
+  } = useAudioSource(rawSrc);
   const name = ((node.attrs.name as string | null) || 'Audio').trim() || 'Audio';
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -283,19 +289,48 @@ function WaveformAudioCard({ node, selected }: NodeViewProps) {
   const [duration, setDuration] = useState(0);
   const [loop, setLoop] = useState(false);
   const [rateIndex, setRateIndex] = useState(0);
+  const [playbackError, setPlaybackError] = useState(false);
 
   // Each clip gets its own stable pseudo-waveform, seeded from the file name.
   const bars = useMemo(() => buildWaveform(name), [name]);
   const rate = PLAYBACK_RATES[rateIndex];
   const progress = duration > 0 ? Math.min(1, currentTime / duration) : 0;
   const activeBar = Math.round(progress * (WAVE_BARS - 1));
+  const loadError = sourceError || (playbackError ? 'Unable to play audio' : null);
+  const unavailable = Boolean(loadError);
+  const playDisabled = sourceLoading || unavailable || !src;
+
+  // Reset transport state when the resolved clip changes.
+  useEffect(() => {
+    setPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+    setPlaybackError(false);
+  }, [src]);
+
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.playbackRate = rate;
+  }, [rate, src]);
+
+  // WebKitGTK reports `duration === 0` at `loadedmetadata` for some larger
+  // MP3s and fills it in later, so keep syncing from durationchange/playback.
+  const syncDuration = useCallback((audio: HTMLAudioElement) => {
+    const d = audio.duration;
+    if (Number.isFinite(d) && d > 0) setDuration(d);
+  }, []);
 
   const togglePlay = useCallback(() => {
     const audio = audioRef.current;
-    if (!audio) return;
-    if (audio.paused) void audio.play().catch(() => undefined);
-    else audio.pause();
-  }, []);
+    if (!audio || !src) return;
+    if (audio.paused) {
+      void audio.play().catch(() => {
+        setPlaying(false);
+        setPlaybackError(true);
+      });
+    } else {
+      audio.pause();
+    }
+  }, [src]);
 
   const cycleRate = useCallback(() => {
     const next = (rateIndex + 1) % PLAYBACK_RATES.length;
@@ -332,9 +367,26 @@ function WaveformAudioCard({ node, selected }: NodeViewProps) {
         <button
           type="button"
           onClick={togglePlay}
-          title={playing ? 'Pause' : 'Play'}
-          aria-label={playing ? `Pause ${name}` : `Play ${name}`}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--odo-accent)] text-white shadow-sm transition-transform hover:opacity-90 active:scale-90"
+          disabled={playDisabled}
+          title={
+            sourceLoading
+              ? 'Loading audio…'
+              : unavailable
+                ? 'Audio unavailable'
+                : playing
+                  ? 'Pause'
+                  : 'Play'
+          }
+          aria-label={
+            sourceLoading
+              ? `Loading ${name}`
+              : unavailable
+                ? `${name} unavailable`
+                : playing
+                  ? `Pause ${name}`
+                  : `Play ${name}`
+          }
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--odo-accent)] text-white shadow-sm transition-transform hover:opacity-90 active:scale-90 disabled:cursor-default disabled:opacity-60 disabled:active:scale-100"
         >
           {playing ? (
             <Pause className="h-4 w-4 fill-current" />
@@ -348,9 +400,13 @@ function WaveformAudioCard({ node, selected }: NodeViewProps) {
           <div className="flex items-baseline gap-2">
             <p className="truncate text-sm font-semibold leading-tight">{name}</p>
             <span className="ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">
-              {duration > 0
-                ? `${formatAudioTime(currentTime)} / ${formatAudioTime(duration)}`
-                : 'Audio clip'}
+              {sourceLoading
+                ? 'Loading…'
+                : unavailable
+                  ? 'Unavailable'
+                  : duration > 0
+                    ? `${formatAudioTime(currentTime)} / ${formatAudioTime(duration)}`
+                    : 'Audio clip'}
             </span>
           </div>
           <div
@@ -450,11 +506,27 @@ function WaveformAudioCard({ node, selected }: NodeViewProps) {
           preload="metadata"
           loop={loop}
           className="hidden"
-          onPlay={() => setPlaying(true)}
+          onPlay={() => {
+            setPlaying(true);
+            if (audioRef.current) syncDuration(audioRef.current);
+          }}
           onPause={() => setPlaying(false)}
           onEnded={() => setPlaying(false)}
-          onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-          onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+          onTimeUpdate={(e) => {
+            setCurrentTime(e.currentTarget.currentTime);
+            syncDuration(e.currentTarget);
+          }}
+          onLoadedMetadata={(e) => {
+            e.currentTarget.playbackRate = rate;
+            setPlaybackError(false);
+            syncDuration(e.currentTarget);
+          }}
+          onDurationChange={(e) => syncDuration(e.currentTarget)}
+          onCanPlay={(e) => syncDuration(e.currentTarget)}
+          onError={() => {
+            setPlaying(false);
+            setPlaybackError(true);
+          }}
         />
       </div>
     </NodeViewWrapper>

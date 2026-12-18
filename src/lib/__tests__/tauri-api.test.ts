@@ -470,6 +470,90 @@ describe('media upload and dictation (raw bytes + headers)', () => {
     expect(res.name).toBe('untitled');
   });
 
+  it('extracts media ids from custom-scheme and localhost URLs', () => {
+    expect(api.mediaIdFromUrl('odo-media://abc')).toBe('abc');
+    expect(api.mediaIdFromUrl('odo-media://localhost/abc')).toBe('abc');
+    expect(api.mediaIdFromUrl('http://odo-media.localhost/abc?x=1')).toBe('abc');
+    expect(api.mediaIdFromUrl('https://odo-media.localhost/abc#t')).toBe('abc');
+    expect(api.mediaIdFromUrl('odo-media://abc%201')).toBe('abc 1');
+    expect(api.mediaIdFromUrl('odo-media://localhost')).toBeNull();
+    expect(api.mediaIdFromUrl('https://example.com/abc.mp3')).toBeNull();
+    expect(api.mediaIdFromUrl(null)).toBeNull();
+  });
+
+  it('mediaInfo reads metadata and mediaRead converts raw bytes', async () => {
+    const info = {
+      id: 'media_1',
+      filename: 'Voice memo.mp3',
+      mimeType: 'audio/mpeg',
+      size: 3,
+    };
+    invokeMock.mockResolvedValueOnce(info);
+    await expect(api.mediaInfo('media_1')).resolves.toEqual(info);
+    expect(invokeMock).toHaveBeenCalledWith('media_info', { id: 'media_1' });
+
+    invokeMock.mockResolvedValueOnce(new Uint8Array([1, 2, 3]).buffer);
+    expect(Array.from(await api.mediaRead('media_1'))).toEqual([1, 2, 3]);
+    expect(invokeMock).toHaveBeenLastCalledWith('media_read', { id: 'media_1' });
+
+    const backing = new Uint8Array([9, 8, 7, 6]);
+    invokeMock.mockResolvedValueOnce(backing.subarray(1, 3) as unknown as ArrayBuffer);
+    expect(Array.from(await api.mediaRead('media_1'))).toEqual([8, 7]);
+
+    invokeMock.mockResolvedValueOnce([4, 5]);
+    expect(Array.from(await api.mediaRead('media_1'))).toEqual([4, 5]);
+  });
+
+  it('resolveAudioSource wraps IPC media bytes in a typed blob URL', async () => {
+    tauriWindow();
+    invokeMock
+      .mockResolvedValueOnce({
+        id: 'media_1',
+        filename: 'clip.mp3',
+        mimeType: 'audio/mpeg',
+        size: 3,
+      })
+      .mockResolvedValueOnce(new Uint8Array([1, 2, 3]).buffer);
+    const createObjectURL = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValue('blob:odo-media-1');
+    const revokeObjectURL = vi
+      .spyOn(URL, 'revokeObjectURL')
+      .mockImplementation(() => undefined);
+
+    const resolved = await api.resolveAudioSource('odo-media://media_1');
+    expect(invokeMock).toHaveBeenNthCalledWith(1, 'media_info', { id: 'media_1' });
+    expect(invokeMock).toHaveBeenNthCalledWith(2, 'media_read', { id: 'media_1' });
+    expect(resolved.url).toBe('blob:odo-media-1');
+    const blob = createObjectURL.mock.calls[0][0] as Blob;
+    expect(blob).toBeInstanceOf(Blob);
+    expect(blob.type).toBe('audio/mpeg');
+    expect(blob.size).toBe(3);
+
+    resolved.release();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:odo-media-1');
+  });
+
+  it('resolveAudioSource passes through external and non-Tauri URLs', async () => {
+    tauriWindow();
+    const external = await api.resolveAudioSource('https://example.com/clip.mp3');
+    expect(external.url).toBe('https://example.com/clip.mp3');
+    expect(invokeMock).not.toHaveBeenCalled();
+
+    vi.stubGlobal('window', undefined);
+    const local = await api.resolveAudioSource('odo-media://media_9');
+    expect(local.url).toBe('odo-media://media_9');
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it('resolveAudioSource rejects when the media row cannot be read', async () => {
+    tauriWindow();
+    invokeMock.mockRejectedValue('Media not found');
+    await expect(api.resolveAudioSource('odo-media://missing')).rejects.toBe(
+      'Media not found'
+    );
+  });
+
   it('dictationTranscribe sends raw audio bytes and returns the ASR DTO', async () => {
     const response: DictationResponse = {
       text: 'hello world',

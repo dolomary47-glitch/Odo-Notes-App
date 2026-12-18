@@ -41,10 +41,10 @@ interface ActivityResponse {
 }
 
 const HEAT_LEVELS = [
-  'bg-muted',
-  'bg-green-200 dark:bg-green-950',
-  'bg-green-300 dark:bg-green-900',
-  'bg-green-500 dark:bg-green-700',
+  'bg-neutral-200 dark:bg-neutral-700',
+  'bg-green-300 dark:bg-green-800',
+  'bg-green-400 dark:bg-green-700',
+  'bg-green-500 dark:bg-green-600',
   'bg-green-600 dark:bg-green-500',
 ];
 
@@ -174,7 +174,7 @@ function ActivityHeatmap({ activity }: { activity: ActivityResponse }) {
                     ) : (
                       <div
                         key={`${wi}-${di}`}
-                        className="h-[11px] w-[11px] rounded-[2px] bg-muted"
+                        className="h-[11px] w-[11px] rounded-[2px]"
                       />
                     )
                   )}

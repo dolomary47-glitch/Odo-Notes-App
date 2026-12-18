@@ -1,5 +1,5 @@
 
-import React, { useMemo, useRef, useState, useLayoutEffect } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import {
   ArrowLeft,
   Bold,
@@ -62,6 +62,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { useAudioSource } from '@/hooks/use-media-audio';
 
 const WORD_GOAL_PRESETS = [100, 250, 500, 1000, 2000];
 
@@ -235,23 +236,55 @@ export function EditorDock({
 
   // Lightweight preview playback for audio chips + image lightbox
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const autoPlayPreviewRef = useRef(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const { src: previewSrc, error: previewError } = useAudioSource(previewUrl);
 
   const toggleAudioPreview = (url: string) => {
     const audio = previewAudioRef.current;
     if (!audio) return;
-    if (previewUrl === url && !audio.paused) {
+    if (previewUrl === url) {
+      if (!audio.paused) {
+        audio.pause();
+        return;
+      }
+      if (previewSrc) {
+        void audio.play().catch(() => setPreviewPlaying(false));
+      } else if (!previewError) {
+        autoPlayPreviewRef.current = true;
+      }
+      return;
+    }
+    autoPlayPreviewRef.current = true;
+    audio.pause();
+    setPreviewPlaying(false);
+    setPreviewUrl(url);
+  };
+
+  useEffect(() => {
+    const audio = previewAudioRef.current;
+    if (!audio) return;
+    if (!previewUrl) {
+      autoPlayPreviewRef.current = false;
       audio.pause();
       return;
     }
-    if (previewUrl !== url) {
-      audio.src = url;
-      setPreviewUrl(url);
+    if (previewError) {
+      autoPlayPreviewRef.current = false;
+      setPreviewPlaying(false);
+      return;
     }
-    audio.play().catch(() => setPreviewPlaying(false));
-  };
+    if (!previewSrc) return;
+    if (audio.src !== previewSrc) {
+      audio.src = previewSrc;
+    }
+    if (autoPlayPreviewRef.current) {
+      autoPlayPreviewRef.current = false;
+      void audio.play().catch(() => setPreviewPlaying(false));
+    }
+  }, [previewUrl, previewSrc, previewError]);
 
   const imageCount = mediaItems.filter((i) => i.kind === 'image').length;
   const audioCount = mediaItems.filter((i) => i.kind === 'audio').length;
@@ -714,6 +747,10 @@ export function EditorDock({
         onPlay={() => setPreviewPlaying(true)}
         onPause={() => setPreviewPlaying(false)}
         onEnded={() => setPreviewPlaying(false)}
+        onError={() => {
+          autoPlayPreviewRef.current = false;
+          setPreviewPlaying(false);
+        }}
       />
       </div>
     </TooltipProvider>

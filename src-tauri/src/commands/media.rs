@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use percent_encoding::{percent_decode_str, utf8_percent_encode, NON_ALPHANUMERIC};
 use rusqlite::{params, OptionalExtension};
+use serde::Serialize;
 use tauri::http::{header, HeaderValue, Request, Response, StatusCode};
 use tauri::State;
 
@@ -154,7 +155,16 @@ pub async fn media_upload(
     })
 }
 
-// ── Media lookup (for the odo-media:// protocol) ────────────────────────────
+// ── Media lookup (for the odo-media:// protocol and audio playback) ─────────
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaInfo {
+    pub id: String,
+    pub filename: String,
+    pub mime_type: String,
+    pub size: u64,
+}
 
 pub enum MediaBacking {
     File(PathBuf),
@@ -222,6 +232,55 @@ pub fn lookup_media(pool: &DbPool, media_dir: &Path, id: &str) -> AppResult<Opti
     }
 
     Ok(None)
+}
+
+/// Metadata for a stored media row (used by the frontend audio loader to
+/// rebuild a correctly-typed `Blob` URL).
+pub fn media_info_impl(pool: &DbPool, media_dir: &Path, id: &str) -> AppResult<MediaInfo> {
+    match lookup_media(pool, media_dir, id)? {
+        Some(record) => Ok(MediaInfo {
+            id: id.to_string(),
+            filename: record.filename,
+            mime_type: record.mime_type,
+            size: record.size,
+        }),
+        None => Err(AppError::msg("Media not found")),
+    }
+}
+
+/// Read the full bytes of a stored media row. Used by the frontend audio
+/// player because WebKitGTK refuses to feed `<audio>` from custom URI schemes
+/// (`odo-media://`); the bytes are wrapped in a `blob:` URL instead.
+pub fn read_media_bytes_impl(pool: &DbPool, media_dir: &Path, id: &str) -> AppResult<Vec<u8>> {
+    match lookup_media(pool, media_dir, id)? {
+        Some(record) => read_backing_range(&record.backing, 0, record.size),
+        None => Err(AppError::msg("Media not found")),
+    }
+}
+
+#[tauri::command]
+pub async fn media_info(state: State<'_, AppState>, id: String) -> Result<MediaInfo, String> {
+    let pool = state.pool.clone();
+    let media_dir = state.paths.media_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || media_info_impl(&pool, &media_dir, &id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn media_read(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<tauri::ipc::Response, String> {
+    let pool = state.pool.clone();
+    let media_dir = state.paths.media_dir.clone();
+    let bytes =
+        tauri::async_runtime::spawn_blocking(move || read_media_bytes_impl(&pool, &media_dir, &id))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 /// Extract the media id from any the platform-specific request URI forms:

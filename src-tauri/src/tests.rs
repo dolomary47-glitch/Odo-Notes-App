@@ -10,8 +10,8 @@ use crate::commands::dictation::{decode_to_16k_mono, resample_to_16k, resolve_mo
 use crate::commands::files::{inject_auto_print, read_text_files_impl};
 use crate::commands::folders::{create_folder, delete_folder_impl, list_folders, update_folder};
 use crate::commands::media::{
-    extension_for_mime, extract_id_from_uri, protocol_response, resolve_range, upload_media_impl,
-    RangeDecision, MAX_MEDIA_SIZE,
+    extension_for_mime, extract_id_from_uri, media_info_impl, protocol_response,
+    read_media_bytes_impl, resolve_range, upload_media_impl, RangeDecision, MAX_MEDIA_SIZE,
 };
 use crate::commands::notes::{
     add_note_tag_impl, bulk_delete_notes_impl, create_note, delete_note_impl, get_note_impl,
@@ -1756,6 +1756,74 @@ fn media_upload_validation_and_protocol_ranges() {
     assert_eq!(legacy.status(), 200);
     assert_eq!(legacy.headers().get("content-type").unwrap(), "audio/mpeg");
     assert_eq!(legacy.body(), &vec![1u8, 2, 3]);
+}
+
+#[test]
+fn media_info_and_read_bytes_cover_files_and_legacy_blobs() {
+    let (_dir, media_dir, pool) = fresh_db(false);
+    let bytes: Vec<u8> = (0..=255u8).cycle().take(512).collect();
+    let id = upload_media_impl(
+        &pool,
+        &media_dir,
+        "Voice memo.mp3".into(),
+        "audio/mpeg".into(),
+        bytes.clone(),
+    )
+    .unwrap();
+
+    let info = media_info_impl(&pool, &media_dir, &id).unwrap();
+    assert_eq!(info.id, id);
+    assert_eq!(info.filename, "Voice memo.mp3");
+    assert_eq!(info.mime_type, "audio/mpeg");
+    assert_eq!(info.size, 512);
+    assert_eq!(
+        read_media_bytes_impl(&pool, &media_dir, &id).unwrap(),
+        bytes
+    );
+
+    let empty_id = upload_media_impl(
+        &pool,
+        &media_dir,
+        "empty.ogg".into(),
+        "audio/ogg".into(),
+        Vec::new(),
+    )
+    .unwrap();
+    let empty_info = media_info_impl(&pool, &media_dir, &empty_id).unwrap();
+    assert_eq!(empty_info.size, 0);
+    assert!(read_media_bytes_impl(&pool, &media_dir, &empty_id)
+        .unwrap()
+        .is_empty());
+
+    let conn = pool.get().unwrap();
+    conn.execute(
+        r#"INSERT INTO "Media" ("id","filename","mimeType","size","data","createdAt")
+           VALUES ('legacy2','old.wav','audio/wav',4,X'0A0B0C0D',1)"#,
+        [],
+    )
+    .unwrap();
+    drop(conn);
+    let legacy_info = media_info_impl(&pool, &media_dir, "legacy2").unwrap();
+    assert_eq!(legacy_info.filename, "old.wav");
+    assert_eq!(legacy_info.mime_type, "audio/wav");
+    assert_eq!(legacy_info.size, 4);
+    assert_eq!(
+        read_media_bytes_impl(&pool, &media_dir, "legacy2").unwrap(),
+        vec![10, 11, 12, 13]
+    );
+
+    assert_eq!(
+        media_info_impl(&pool, &media_dir, "missing")
+            .unwrap_err()
+            .to_string(),
+        "Media not found"
+    );
+    assert_eq!(
+        read_media_bytes_impl(&pool, &media_dir, "missing")
+            .unwrap_err()
+            .to_string(),
+        "Media not found"
+    );
 }
 
 // ── Files & dictation helpers ───────────────────────────────────────────────

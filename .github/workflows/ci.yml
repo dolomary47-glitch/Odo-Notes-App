@@ -1,0 +1,174 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  # ── Frontend quality gates (single runner — identical on every OS) ──
+  frontend:
+    name: Frontend (test, typecheck, build)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit tests (vitest)
+        run: npm test
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Production frontend build
+        run: npm run build
+
+  # ── Rust checks + native compile verification ──
+  # Linux runs the full gate (fmt + check + tests). Windows and both macOS
+  # architectures run `cargo check --lib`, which still executes every build
+  # script — including the whisper.cpp CMake build — so native dependency
+  # breakage on those platforms is caught without duplicating the test suite.
+  rust-linux:
+    name: Rust (Ubuntu — fmt, check, test)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install frontend dependencies and build dist/
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install Tauri + Whisper native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libxdo-dev \
+            build-essential \
+            cmake \
+            clang \
+            libclang-dev \
+            libopenblas-dev
+
+      - name: Locate OpenBLAS headers for whisper.cpp
+        run: |
+          # Debian/Ubuntu ships cblas.h under a multiarch dir; .cargo/config.toml
+          # points at the Fedora path, so provide the correct one explicitly.
+          dir="$(dirname "$(find /usr/include -name cblas.h -print -quit)")"
+          if [ -z "$dir" ]; then echo "cblas.h not found" >&2; exit 1; fi
+          echo "BLAS_INCLUDE_DIRS=$dir" >> "$GITHUB_ENV"
+
+      - name: cargo fmt --check
+        working-directory: src-tauri
+        run: cargo fmt --check
+
+      - name: cargo check --lib
+        working-directory: src-tauri
+        run: cargo check --lib
+
+      - name: cargo test --lib
+        working-directory: src-tauri
+        run: cargo test --lib
+
+  rust-windows:
+    name: Rust (Windows — compile check)
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install frontend dependencies and build dist/
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: cargo check --lib
+        working-directory: src-tauri
+        run: cargo check --lib
+
+  rust-macos:
+    name: Rust (macOS ${{ matrix.arch }} — compile check)
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install frontend dependencies and build dist/
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: cargo check --lib
+        working-directory: src-tauri
+        run: cargo check --lib

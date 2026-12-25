@@ -102,18 +102,19 @@ comments mention the old paths).
 
 | Gate | Result | Detail |
 |---|---|---|
-| `cargo test --lib` (in `src-tauri`) | ✅ **33 passed, 0 failed** | Covers real-DB migration/backup/zero data loss, URL rewrite idempotency, FTS5 triggers + LIKE fallback + query sanitizer, CRUD/filters/hydration, trash/restore/bulk delete/reorder, tag/folder cascades, snapshot 5-min rule, cap 50, restore-snapshot-first, streak math, graph ghost nodes/degrees, backlinks excerpts, activity upserts, media range parser/URI forms/upload validation/protocol 200-206-416-404-405/legacy BLOB fallback/media info + raw-byte reads, markdown IO + auto-print injection, dictation WAV + webm/ogg/m4a decode/resample, config + model resolution. |
-| `npm test` (vitest) | ✅ **39 passed** | `src/lib/__tests__/tauri-api.test.ts`: bridge command names/payloads, response unwrapping, raw-byte IPC headers, media URL/id helpers, audio IPC blob loader + release, file dialog flows, env-gated behaviors with mocked Tauri modules. |
+| `cargo test --lib` (in `src-tauri`) | ✅ **44 passed, 0 failed** | Covers real-DB migration/backup/zero data loss, URL rewrite idempotency, FTS5 triggers + LIKE fallback + query sanitizer, CRUD/filters/hydration, trash/restore/bulk delete/reorder, tag/folder cascades, snapshot 5-min rule, cap 50, restore-snapshot-first, streak math, graph ghost nodes/degrees, backlinks excerpts, activity upserts, media range parser/URI forms/upload validation/protocol 200-206-416-404-405/legacy BLOB fallback/media info + raw-byte reads, markdown IO + auto-print injection, dictation WAV + webm/ogg/m4a decode/resample, config + model resolution. |
+| `npm test` (vitest) | ✅ **47 passed** | `src/lib/__tests__/tauri-api.test.ts` + related suites: bridge command names/payloads, response unwrapping, raw-byte IPC headers, media URL/id helpers, audio IPC blob loader + release, file dialog flows, env-gated behaviors with mocked Tauri modules. |
 | `npm run build` (Vite) | ✅ Success | Production bundle emitted to `dist/` (no Node runtime in app). |
 | `cargo check --lib` | ✅ Clean | 0 warnings. |
+| `cargo fmt --check` | ✅ Clean | Added to CI (`ci.yml` → `rust-linux`). |
 | `cargo build` (debug) | ✅ Success | Desktop binary builds cleanly on Linux (webkit2gtk-4.1). |
 | `cargo build --release` | ✅ Success | Optimized binary built in 5m24s on Linux; release binary ≈ 20 MB (~19.8 MB measured). Platform installers still require platform-specific CI; installer size (< 40 MB per target) and cold start (< 300 ms) are unverified from this Linux environment. |
 | `cargo test` (full target) | ✅ Success | Same 33 lib tests; no separate integration tests (fixtures under `src-tauri/tests/fixtures` are used by the lib tests; generated with ffmpeg). |
 | `grep fetch('/api` in `src/` | ✅ Zero calls | Only comments reference old endpoints; all transport in `src/lib/tauri-api.ts`. |
 | Direct `@tauri-apps/*` imports outside bridge | ✅ None | Only the bridge and its unit test import Tauri modules. |
 | Source app untouched | ✅ Verified | `source of truth/Odo notes` is read-only reference; no edits made. |
-| `npm run typecheck` (`tsc --noEmit`) | ⚠️ 12 pre-existing source errors | `knowledge-graph.tsx` (10: `string \| GraphNode` union accesses in the d3 force code), `notes-stats-panel.tsx` (1: framer-motion `Variants` ease string), `ui/toast.tsx` (1: `"icon-sm"` button size typing). All come from the transplanted source code, were carried over unchanged to preserve UI parity, and do not affect the Vite build. |
-| Installer size `< 40 MB` per target | ⏳ Unverified here | Cross-platform installers (NSIS/MSI/DMG/AppImage/deb) are configured in `tauri.conf.json` but cannot be produced for all targets from this offline Linux environment. See §7. |
+| `npm run typecheck` (`tsc --noEmit`) | ✅ **Clean (0 errors)** | The 12 pre-existing strict-mode errors were fixed with type-only changes for CI: `knowledge-graph.tsx` (`isLinkActive` is now a type predicate narrowing `string \| GraphNode` link endpoints — identical runtime check), `notes-stats-panel.tsx` (`ease: 'easeOut' as const` satisfies framer-motion's `Easing` literal union), `ui/toast.tsx` + `ui/button.tsx` (added the missing `icon-sm` size variant = `size-7`, matching the sibling `bui/button` design system; previously the invalid variant emitted no size class, so the toast close button gains a 28 px hit area — the only intentional visual delta). |
+| Installer size `< 40 MB` per target | ⚠️ Partially verified | Linux installers built locally: DEB 10.26 MiB, RPM 10.27 MiB, AppImage 119.77 MiB (AppImage bundles the WebKitGTK runtime — expected). The Whisper model is **no longer bundled** (downloaded on first launch, see §5 item 17), so installers are back under/near the 40 MB target except AppImage. Windows/macOS installer sizes pending first CI release run. |
 | Cold start `< 300 ms` to interactive | ⏳ Unverified here | Requires a desktop session on target OSes; see §7. |
 | Manual QA matrix (3 OSes) | ⏳ Not executable here | Headless/offline build environment; checklist in §7. |
 
@@ -143,7 +144,7 @@ comments mention the old paths).
 14. **Capabilities CSP `style-src 'unsafe-inline'`** etc. are exactly the brief's §4.1 string; no extra plugins (no shell, no http, no arbitrary fs scope).
 15. **Audio playback loads IPC bytes into typed `blob:` URLs.** WebKitGTK refuses to feed `<audio>` from custom URI schemes (`odo-media://`) even with valid range/206 responses. `resolveAudioSource()` reads metadata/bytes via `media_info`/`media_read` (raw IPC, no base64/fetch) and wraps them in a `Blob` with the stored MIME type and an object URL; both the rich-editor waveform card and media-popover preview use it and revoke URLs on change/unmount. Stored markdown and `odo-media://` protocol serving stay canonical (`![audio: name](odo-media://{id})`); external audio URLs pass through untouched; images keep using `odo-media://`. The waveform card also syncs duration from `durationchange`/`canplay`/`timeupdate` because WebKitGTK reports `duration === 0` initially at `loadedmetadata` for larger MP3s. Verified in the desktop app (audio plays to the PulseAudio sink) and with the exact app CSP in a WebKitGTK harness (`canplaythrough`).
 16. **Activity Heatmap inactive cells are visible in both themes.** The source palette used `bg-muted` for zero-activity cells, which equals the dark sheet/card background (`#222`), making the grid invisible. Zero-activity days now use `bg-neutral-200 dark:bg-neutral-700`; active levels use `green-300/400/500/600` in light mode and `green-800/700/600/500` in dark mode. The 365-day continuous data window is unchanged; null week-padding cells stay transparent.
-17. **Dictation language is an added feature (EN/FR/Auto), and the Whisper model is bundled.** The source app had no language selection and no dictation at all. `dictation.language` in `config.json` sets the default (`"auto"`); the dock selector overrides it per session. `ggml-base-q5_1.bin` (~47 MB, multilingual) ships as a Tauri resource so dictation works offline out of the box; larger models (`ggml-small-q5_1.bin`, `ggml-medium.bin`) dropped into `{appDataDir}/odo/models/` take precedence for even better accuracy. English-only models (`ggml-*.en*.bin`) cannot transcribe French — model auto-discovery excludes them for `fr`, prefers multilingual models for `auto`, and `transcribe_local` returns an explicit error if an English-only model is forced via `dictation.modelPath`/`WHISPER_MODEL_PATH`. **Installer-size impact:** the bundled model pushes installers to roughly binary (~20 MB) + model (~47 MB) ≈ 65+ MB, above the brief's < 40 MB target — accepted per owner decision (offline dictation out of the box). Transcribed text passes through a conservative cleanup (strips `(music)`/`[BLANK_AUDIO]`-style artifacts, normalizes whitespace/casing) and `dictation.prompt` in config.json feeds whisper's `initial_prompt` for spelling/proper-noun hints. The HTTP provider receives `language` as a multipart field (omitted for `auto`, which is the server default). On Linux, dictation also required two WebKitGTK fixes: `Builder::on_permission_request` grants `PermissionKind::Microphone` (WebKitGTK denies `getUserMedia` by default → `NotAllowedError`), and `enable-media-stream` is turned on via `with_webview` → `webkit2gtk::Settings` (without it the permission request never fires). Both are no-ops on macOS/Windows where the OS handles capture permissions.
+17. **Dictation language is an added feature (EN/FR/Auto), and the Whisper model is bundled.** The source app had no language selection and no dictation at all. `dictation.language` in `config.json` sets the default (`"auto"`); the dock selector overrides it per session. `ggml-base-q5_1.bin` (~47 MB, multilingual) ships as a Tauri resource so dictation works offline out of the box; larger models (`ggml-small-q5_1.bin`, `ggml-medium.bin`) dropped into `{appDataDir}/odo/models/` take precedence for even better accuracy. English-only models (`ggml-*.en*.bin`) cannot transcribe French — model auto-discovery excludes them for `fr`, prefers multilingual models for `auto`, and `transcribe_local` returns an explicit error if an English-only model is forced via `dictation.modelPath`/`WHISPER_MODEL_PATH`. **Installer-size impact:** ~~the bundled model pushes installers to roughly binary (~20 MB) + model (~47 MB) ≈ 65+ MB~~ **Update (2025-12): the model is no longer bundled** — `ggml-base-q5_1.bin` (~57 MB) is downloaded from HuggingFace to `{appDataDir}/odo/models/` on first launch via `dictation_model_install`, keeping installers small; first dictation requires network once (or a manually placed model). Larger models dropped into `{appDataDir}/odo/models/` still take precedence. Transcribed text passes through a conservative cleanup (strips `(music)`/`[BLANK_AUDIO]`-style artifacts, normalizes whitespace/casing) and `dictation.prompt` in config.json feeds whisper's `initial_prompt` for spelling/proper-noun hints. The HTTP provider receives `language` as a multipart field (omitted for `auto`, which is the server default). On Linux, dictation also required two WebKitGTK fixes: `Builder::on_permission_request` grants `PermissionKind::Microphone` (WebKitGTK denies `getUserMedia` by default → `NotAllowedError`), and `enable-media-stream` is turned on via `with_webview` → `webkit2gtk::Settings` (without it the permission request never fires). Both are no-ops on macOS/Windows where the OS handles capture permissions.
 
 ---
 
@@ -151,13 +152,13 @@ comments mention the old paths).
 
 | Placeholder / key | Where | Current default | What the owner must do |
 |---|---|---|---|
-| **Whisper model file** `ggml-base-q5_1.bin` (~47 MB, multilingual — covers EN + FR) | **Bundled** as a Tauri resource: `src-tauri/resources/models/` → `$RESOURCE/models/` via `bundle.resources` map; also searched in `{appDataDir}/odo/models/`, exe dir, `src-tauri/resources` (dev), or `dictation.modelPath` / env `WHISPER_MODEL_PATH` | Bundled tiny model; larger models can be dropped in for better accuracy | Owner may swap in `ggml-base.bin`/`ggml-small.bin` for accuracy (installer size grows). English-only `ggml-*.en*.bin` models are excluded for `fr` and error clearly if forced via `modelPath`/env. `"auto"` prefers multilingual models when present. |
+| **Whisper model file** `ggml-base-q5_1.bin` (~57 MB, multilingual — covers EN + FR) | Downloaded at runtime to `{appDataDir}/odo/models/` on first launch (`dictation_model_install`, HuggingFace `ggerganov/whisper.cpp`); also searched in exe dir, `src-tauri/resources`, `dictation.modelPath` / env `WHISPER_MODEL_PATH` | Not bundled (since 2025-12); first dictation needs network once | Owner may pre-place a larger model for better accuracy. English-only `ggml-*.en*.bin` models are excluded for `fr` and error clearly if forced via `modelPath`/env. `"auto"` prefers multilingual models when present. |
 | **Dictation language** `dictation.language` | `{configDir}/odo/config.json` | `"auto"` | Default ASR language (`"en"` / `"fr"` / `"auto"`); the in-app selector next to the mic button overrides it per session (persisted in `localStorage['odo:dictation-language']`). |
 | **ASR provider choice** `dictation.provider` | `{configDir}/odo/config.json` (created with defaults on first launch) | `"whisper-local"` | Choose `"whisper-local"` (offline whisper.cpp), `"http"` / `"whisper-http"` / `"zai-asr"` (HTTP). For HTTP set `dictation.endpoint` and optionally `dictation.apiKey` (stored **plaintext** in config — consider OS keychain later). The selected language is forwarded as the `language` multipart field (omitted for `auto`). |
 | **Updater signing keys** | — (updater plugin not included in beta) | Not configured | Generate Tauri updater keys, add `tauri-plugin-updater` + `plugins.updater` config (pubkey + endpoints), and ship signed updates. App ships without auto-update in 1.0.0-beta per brief. |
-| **Code signing / notarization** | CI secrets | None | Windows Authenticode cert + macOS Developer ID / notarization credentials for distributable installers. |
+| **Code signing / notarization** | GitHub Actions secrets (optional) | None configured — all releases unsigned | Windows: `WINDOWS_CERTIFICATE_BASE64` + `WINDOWS_CERTIFICATE_PASSWORD` (signtool). macOS: `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, plus `APPLE_ID`/`APPLE_PASSWORD`/`APPLE_TEAM_ID` (or `APPLE_API_KEY`/`APPLE_API_ISSUER`/`APPLE_API_KEY_PATH`) for notarization. See README § Build and Release. |
 | **Bundle identifier** `app.odo.notes` | `src-tauri/tauri.conf.json` | `app.odo.notes` (per brief) | Keep or change before first release; changing it moves app data dirs. |
-| **Installer build verification** | CI with platform runners | Targets configured: `nsis`, `msi`, `dmg`, `appimage`, `deb` | Build on Windows/macOS/Linux CI, verify each installer is < 40 MB (requirement) and test install/launch/upgrade. |
+| **Installer build verification** | GitHub Actions `release.yml` | Targets configured: `nsis`, `msi`, `dmg`, `appimage`, `deb`, `rpm` | Builds on `windows-2025`, `macos-15` (arm64), `macos-15-intel` (x86_64), `ubuntu-24.04`; draft release attaches all installers + SHA-256 manifest. Runtime install/launch/upgrade verification still pending (§7). |
 | **Manual OS QA matrix** | Release checklist (§7) | Not executed in this environment | Run on Windows 10/11, macOS 13+, Linux (X11 + Wayland). |
 | **Windows media CSP check** | `tauri.conf.json` `app.security.csp` | Brief string verbatim | Audio uses IPC `blob:` URLs and is unaffected; verify `odo-media://` image loading and audio seeking on WebView2; if `http://odo-media.localhost` is used for images, extend `img-src`. |
 
@@ -190,11 +191,84 @@ Run on **Windows 10/11 (WebView2)**, **macOS 13+ (WKWebView)**, **Linux (WebKitG
 
 ---
 
-## 8. Final verification addendum
+## 8. CI/CD & release engineering
 
-- `cargo test --lib`: **38 passed, 0 failed** (final run after all edits; +5 dictation language/model tests incl. a smoke test that loads the bundled `ggml-base-q5_1.bin` and runs en/fr/auto transcription).
-- `npm test`: **40 passed** (final run after all edits; +1 dictation language-header test).
+Two workflows live in `.github/workflows/`:
+
+- **`ci.yml`** — PRs to `main`, pushes to `main`, manual dispatch.
+  `frontend` (npm ci → vitest → `tsc --noEmit` → `vite build`), `rust-linux`
+  (`cargo fmt --check`, `cargo check --lib`, `cargo test --lib` on ubuntu-24.04),
+  `rust-windows` (windows-2025) and `rust-macos` (macos-15 arm64 + macos-15-intel
+  x86_64) running `cargo check --lib`. The non-Linux jobs still execute every
+  build script — including the whisper.cpp CMake build — so platform-native
+  breakage is caught without duplicating the test suite.
+- **`release.yml`** — tags `v*` (or manual dispatch). `validate` enforces that
+  `tauri.conf.json` / `package.json` / `Cargo.toml` versions match each other and
+  the tag; four build jobs produce installers; `release` (tag pushes only)
+  verifies all 7 expected artifacts exist, emits `MANIFEST.txt` + `checksums.txt`
+  (SHA-256), and creates a **draft** GitHub Release with `GITHUB_TOKEN` only —
+  prerelease flag is set automatically for `-` suffixed versions. Manual
+  dispatch produces workflow artifacts but never a release.
+
+### Native dependency matrix
+
+| Platform | whisper.cpp backend | Native requirements in CI |
+|---|---|---|
+| Linux (ubuntu-24.04) | ggml **OpenBLAS** (`whisper-rs/openblas`, gated to `cfg(target_os = "linux")`) | `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`, `libopenblas-dev`, `cmake`, `clang`, `libclang-dev`; `BLAS_INCLUDE_DIRS` located dynamically (Debian multiarch `cblas.h`) because `.cargo/config.toml` carries the Fedora path |
+| Windows (windows-2025) | plain CPU (no BLAS feature) | MSVC + CMake + LLVM/libclang preinstalled on the runner image |
+| macOS arm64 (macos-15) | ggml **Accelerate** (linked automatically by whisper-rs-sys) | Xcode toolchain preinstalled |
+| macOS x86_64 (macos-15-intel) | ggml **Accelerate** | same; Intel image deprecated by GitHub after Aug 2027 |
+
+`whisper-rs`'s `openblas` Cargo feature was previously unconditional and would
+have failed on Windows/macOS (no OpenBLAS there); it is now declared under
+`[target.'cfg(target_os = "linux")'.dependencies]` with a plain `whisper-rs`
+for other targets. Dictation functionality, model resolution, providers and
+language behavior are unchanged — only the BLAS backend differs per OS
+(Windows CPU is the slowest; functionally equivalent).
+
+### Signing status
+
+All current releases are **unsigned**. Optional signing is wired through GitHub
+Secrets (never committed): Windows Authenticode via base64 PFX + `signtool`
+(`WINDOWS_CERTIFICATE_BASE64`, `WINDOWS_CERTIFICATE_PASSWORD`); macOS
+Developer ID signing + notarization via the Tauri bundler's `APPLE_*`
+environment variables (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`,
+`APPLE_SIGNING_IDENTITY`, `APPLE_ID`/`APPLE_PASSWORD`/`APPLE_TEAM_ID` or the
+`APPLE_API_KEY` JWT trio). Absent secrets → unsigned build, no silent pretense.
+
+### Installer measurements (local Linux build, `tauri build`)
+
+| File | Size |
+|---|---|
+| `Odo Notes_1.0.0-beta_amd64.AppImage` | 119.77 MiB |
+| `Odo Notes_1.0.0-beta_amd64.deb` | 10.26 MiB |
+| `Odo Notes-1.0.0-beta-1.x86_64.rpm` | 10.27 MiB |
+
+The AppImage is large because it bundles the WebKitGTK runtime; DEB/RPM rely on
+system WebKitGTK. The < 40 MB target is met for DEB/RPM; AppImage exceeds it by
+design of the format, not the Whisper model (no longer bundled).
+
+### Platform build & QA status
+
+| Platform | Arch | Installer | CI build | Runtime QA |
+|---|---|---|---|---|
+| Linux | x86_64 | AppImage/DEB/RPM | ✅ built locally; CI pending first run | manual (§7) |
+| Windows | x86_64 | NSIS + MSI | ⏳ pending first tag/CI run | manual (§7) |
+| macOS | arm64 | DMG | ⏳ pending | manual (§7) |
+| macOS | x86_64 | DMG | ⏳ pending | manual (§7) |
+
+Automated verification covers compilation and packaging only. The §7 manual QA
+matrix (WebView2, WKWebView, WebKitGTK on X11/Wayland, dictation permissions,
+media protocol, window state, single instance, themes, import/export) still
+requires real machines per OS — a green pipeline does not mark any runtime
+feature as verified.
+
+## 9. Final verification addendum
+
+- `cargo test --lib`: **44 passed, 0 failed** (final run after all edits).
+- `npm test`: **47 passed** (final run after all edits).
+- `npm run typecheck`: **0 errors** (the 12 inherited strict-mode errors fixed with type-only changes — see §4).
+- `cargo fmt --check`: clean.
 - `npm run build`: success (Vite production bundle).
-- `cargo check --lib`: clean, zero warnings.
 - WebKitGTK harness with app CSP: typed `blob:` audio reached `canplaythrough` with duration metadata while custom-scheme `<audio>` failed with error code 4.
 - Release build (`tauri build --no-bundle`) and measured release binary size: see below once the local release compile completes; installers still require platform-specific CI.

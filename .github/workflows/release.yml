@@ -1,0 +1,382 @@
+name: Release
+
+# Triggered by pushing a tag like `v1.0.0-beta`, or manually via
+# "Run workflow" (builds artifacts only — no release is created).
+# The release job always produces a DRAFT GitHub Release for human review.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  # ── 1. Release validation ──
+  validate:
+    name: Validate version & tag
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      prerelease: ${{ steps.ver.outputs.prerelease }}
+      is_tag: ${{ steps.ver.outputs.is_tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify version consistency
+        id: ver
+        run: |
+          set -euo pipefail
+          CONF=$(jq -r .version src-tauri/tauri.conf.json)
+          PKG=$(jq -r .version package.json)
+          CARGO=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          echo "tauri.conf.json=$CONF package.json=$PKG Cargo.toml=$CARGO"
+          if [ "$CONF" != "$PKG" ] || [ "$CONF" != "$CARGO" ]; then
+            echo "::error::Version mismatch between tauri.conf.json, package.json and Cargo.toml"
+            exit 1
+          fi
+          IS_TAG=false
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAGVER="${GITHUB_REF_NAME#v}"
+            if [ "$TAGVER" != "$CONF" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match app version $CONF"
+              exit 1
+            fi
+            IS_TAG=true
+          fi
+          PRERELEASE=false
+          [[ "$CONF" == *-* ]] && PRERELEASE=true
+          {
+            echo "version=$CONF"
+            echo "prerelease=$PRERELEASE"
+            echo "is_tag=$IS_TAG"
+          } >> "$GITHUB_OUTPUT"
+
+  # ── 2. Cross-platform builds ──
+  build-linux:
+    name: Build Linux installers (deb, rpm, AppImage)
+    runs-on: ubuntu-24.04
+    needs: validate
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: release
+
+      - name: Install Tauri + Whisper native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libxdo-dev \
+            build-essential \
+            cmake \
+            clang \
+            libclang-dev \
+            libopenblas-dev
+
+      - name: Locate OpenBLAS headers for whisper.cpp
+        run: |
+          dir="$(dirname "$(find /usr/include -name cblas.h -print -quit)")"
+          if [ -z "$dir" ]; then echo "cblas.h not found" >&2; exit 1; fi
+          echo "BLAS_INCLUDE_DIRS=$dir" >> "$GITHUB_ENV"
+
+      - name: Build installers
+        run: npm run tauri build
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p release-assets
+          find src-tauri/target/release/bundle -type f \
+            \( -name "*.AppImage" -o -name "*.deb" -o -name "*.rpm" \) \
+            -exec cp {} release-assets/ \;
+          ls -la release-assets
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: release-assets/*
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows installers (NSIS, MSI)
+    runs-on: windows-2025
+    needs: validate
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: release
+
+      - name: Build installers
+        run: npm run tauri build
+
+      - name: Check for signing certificate
+        id: signing
+        shell: pwsh
+        env:
+          PFX: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+        run: |
+          if ([string]::IsNullOrEmpty($env:PFX)) { "present=false" >> $env:GITHUB_OUTPUT }
+          else { "present=true" >> $env:GITHUB_OUTPUT }
+
+      - name: Sign installers (optional — requires secrets)
+        if: steps.signing.outputs.present == 'true'
+        shell: pwsh
+        env:
+          PFX: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force release-assets | Out-Null
+          Get-ChildItem -Recurse src-tauri/target/release/bundle -Include *.exe,*.msi |
+            Copy-Item -Destination release-assets
+          $pfxPath = Join-Path $env:RUNNER_TEMP 'odo-notes-cert.pfx'
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:PFX))
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe not found' }
+          Get-ChildItem release-assets\* | ForEach-Object {
+            & $signtool.FullName sign /fd sha256 /f $pfxPath /p $env:PFX_PASSWORD `
+              /tr http://timestamp.digicert.com /td sha256 $_.FullName
+            if ($LASTEXITCODE -ne 0) { throw "signtool failed for $($_.Name)" }
+            & $signtool.FullName verify /pa $_.FullName
+            if ($LASTEXITCODE -ne 0) { throw "signature verification failed for $($_.Name)" }
+          }
+          Remove-Item $pfxPath -Force
+
+      - name: Collect artifacts
+        if: steps.signing.outputs.present != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release-assets | Out-Null
+          Get-ChildItem -Recurse src-tauri/target/release/bundle -Include *.exe,*.msi |
+            Copy-Item -Destination release-assets
+          Get-ChildItem release-assets
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: release-assets/*
+          if-no-files-found: error
+
+  build-macos:
+    name: Build macOS DMG (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: release-${{ matrix.arch }}
+
+      - name: Check for Apple signing secrets
+        id: signing
+        env:
+          CERT: ${{ secrets.APPLE_CERTIFICATE }}
+        run: |
+          if [ -n "$CERT" ]; then echo "present=true" >> "$GITHUB_OUTPUT"
+          else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Prepare signing environment (optional)
+        if: steps.signing.outputs.present == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          # Tauri accepts a base64 .p12 via APPLE_CERTIFICATE, but a file path
+          # is more reliable across CLI versions — decode to a temp file.
+          # `openssl base64` works on both GNU and macOS (BSD base64 differs).
+          CERT_PATH="$RUNNER_TEMP/odo-notes-signing.p12"
+          printf '%s' "$APPLE_CERTIFICATE" | tr -d '\n' | \
+            openssl base64 -d -A -out "$CERT_PATH"
+          {
+            echo "APPLE_CERTIFICATE=$CERT_PATH"
+            echo "APPLE_CERTIFICATE_PASSWORD=$APPLE_CERTIFICATE_PASSWORD"
+            echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY"
+            echo "APPLE_ID=$APPLE_ID"
+            echo "APPLE_PASSWORD=$APPLE_PASSWORD"
+            echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
+          } >> "$GITHUB_ENV"
+
+      - name: Build DMG
+        run: npm run tauri build
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p release-assets
+          find src-tauri/target/release/bundle -type f -name "*.dmg" \
+            -exec cp {} release-assets/ \;
+          ls -la release-assets
+          # Exactly one DMG per architecture job.
+          test "$(ls release-assets/*.dmg | wc -l)" -eq 1
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  # ── 3/4. Artifact validation + draft release ──
+  release:
+    name: Validate artifacts & create draft release
+    runs-on: ubuntu-24.04
+    needs: [validate, build-linux, build-windows, build-macos]
+    # Only real tag pushes produce a release; manual dispatch stops at artifacts.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      # Keep each platform's artifacts in its own directory so provenance
+      # (which DMG is arm64 vs x86_64) is preserved and verifiable.
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: artifacts/linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: artifacts/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-arm64
+          path: artifacts/macos-arm64
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-x86_64
+          path: artifacts/macos-x86_64
+
+      - name: Verify expected installers
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          count() { find "$1" -type f -name "$2" | wc -l; }
+          [ "$(count artifacts/linux '*.AppImage')" -eq 1 ] || fail "linux: expected exactly 1 AppImage"
+          [ "$(count artifacts/linux '*.deb')" -eq 1 ] || fail "linux: expected exactly 1 DEB"
+          [ "$(count artifacts/linux '*.rpm')" -eq 1 ] || fail "linux: expected exactly 1 RPM"
+          [ "$(count artifacts/windows '*.msi')" -eq 1 ] || fail "windows: expected exactly 1 MSI"
+          [ "$(count artifacts/windows '*.exe')" -eq 1 ] || fail "windows: expected exactly 1 NSIS installer (.exe)"
+          [ "$(count artifacts/macos-arm64 '*.dmg')" -eq 1 ] || fail "macos-arm64: expected exactly 1 DMG"
+          [ "$(count artifacts/macos-x86_64 '*.dmg')" -eq 1 ] || fail "macos-x86_64: expected exactly 1 DMG"
+          find artifacts/macos-arm64 -name '*.dmg' | grep -q 'aarch64' \
+            || fail "macos-arm64 DMG filename does not contain 'aarch64'"
+          find artifacts/macos-x86_64 -name '*.dmg' | grep -q 'x86_64' \
+            || fail "macos-x86_64 DMG filename does not contain 'x86_64'"
+          find artifacts -type f | sort
+
+      - name: Generate checksums and manifest
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          {
+            echo "# Odo Notes $VERSION — installer manifest"
+            echo
+            echo "| Platform | Architecture | File | Size (bytes) | SHA-256 |"
+            echo "|---|---|---|---|---|"
+            find artifacts -type f ! -name 'MANIFEST.txt' ! -name 'checksums.txt' -printf '%P\n' | sort | while read -r f; do
+              dir="${f%%/*}"; file=$(basename "$f")
+              case "$dir" in
+                linux)        platform="Linux";        arch="x86_64" ;;
+                windows)      platform="Windows";      arch="x86_64" ;;
+                macos-arm64)  platform="macOS";        arch="arm64 (Apple Silicon)" ;;
+                macos-x86_64) platform="macOS";        arch="x86_64 (Intel)" ;;
+              esac
+              size=$(stat -c %s "artifacts/$f")
+              sum=$(sha256sum "artifacts/$f" | cut -d' ' -f1)
+              echo "| $platform | $arch | \`$file\` | $size | \`$sum\` |"
+            done
+            echo
+            echo "Generated by GitHub Actions release pipeline."
+          } > artifacts/MANIFEST.txt
+          (cd artifacts && find . -type f ! -name 'MANIFEST.txt' ! -name 'checksums.txt' -print0 \
+            | sort -z | xargs -0 sha256sum | sed 's| \./|  |' > checksums.txt)
+          cat artifacts/MANIFEST.txt
+          cat artifacts/checksums.txt
+
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          NOTES="Automated build of Odo Notes $VERSION.
+
+          | Platform | Architecture | Format |
+          |---|---|---|
+          | Linux | x86_64 | AppImage, DEB, RPM |
+          | Windows | x86_64 | NSIS (.exe), MSI |
+          | macOS | Apple Silicon (arm64) | DMG |
+          | macOS | Intel (x86_64) | DMG |
+
+          See MANIFEST.txt for exact filenames, sizes and SHA-256 checksums.
+          This is a DRAFT release — review and test installers before publishing.
+
+          Signing: Windows/macOS installers are unsigned unless the corresponding
+          signing secrets are configured (see README > Build and Release)."
+          ARGS=(--draft --title "Odo Notes $VERSION" --notes "$NOTES")
+          if [ "$PRERELEASE" = "true" ]; then ARGS+=(--prerelease); fi
+          mapfile -t FILES < <(find artifacts -type f | sort)
+          gh release create "$GITHUB_REF_NAME" "${ARGS[@]}" "${FILES[@]}"

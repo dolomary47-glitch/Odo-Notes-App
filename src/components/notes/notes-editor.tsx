@@ -2014,6 +2014,10 @@ export function NotesEditor() {
   const transcribeAndInsert = useCallback(
     async (blob: Blob) => {
       if (dictationDiscardRef.current) return;
+      if (blob.size === 0) {
+        toast.error('No audio was recorded — check your microphone', { id: 'dictation' });
+        return;
+      }
       toast.loading('Transcribing…', { id: 'dictation', duration: Infinity });
       try {
         const ext = blob.type.includes('mp4')

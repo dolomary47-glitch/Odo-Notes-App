@@ -13,7 +13,7 @@ Version `1.0.0-beta` · bundle identifier `app.odo.notes`.
 - `src/` — ported frontend (components, store, lib). All backend calls go through `src/lib/tauri-api.ts`.
 - `src-tauri/` — Rust core: `db.rs` (additive migrations + automatic backups), `activity.rs`, `links.rs`,
   `search.rs`, `commands/{notes,folders,tags,graph,stats,versions,media,files,dictation}.rs`, `tests.rs`.
-- `src-tauri/tauri.conf.json` — window, CSP, bundle targets (`nsis`, `msi`, `dmg`, `appimage`, `deb`).
+- `src-tauri/tauri.conf.json` — window, CSP, bundle targets (`nsis`, `msi`, `dmg`, `appimage`, `deb`, `rpm`).
 - `src-tauri/capabilities/default.json` — least-privilege permission set (no shell, no arbitrary fs, no http).
 - `PARITY-REPORT.md` — feature-parity table, deviations, verification results and owner placeholders.
 - `source of truth/Odo notes/` — read-only reference app and migration brief (git-ignored).
@@ -35,9 +35,8 @@ cd src-tauri && cargo test --lib   # Rust tests (32), incl. migration against a 
 npm run tauri build      # production binary + platform installers
 ```
 
-`npm run typecheck` (`tsc --noEmit`) reports 12 pre-existing strict-mode errors carried over from the
-transplanted source components (`knowledge-graph.tsx`, `notes-stats-panel.tsx`, `ui/toast.tsx`); the Vite
-build succeeds. See `PARITY-REPORT.md`.
+`npm run typecheck` (`tsc --noEmit`) is clean — the 12 strict-mode errors carried over from the
+transplanted source components were fixed with type-only changes (see `PARITY-REPORT.md` §4).
 
 ## Runtime data
 
@@ -92,24 +91,121 @@ sometimes emits (`(music)`, `[BLANK_AUDIO]`, `(laughter)` …) are stripped and
 whitespace/casing is normalized. For deeper spelling correction you would need
 a second pass (e.g. an LLM cleanup endpoint) — not implemented.
 
-A multilingual Whisper model (`ggml-base-q5_1.bin`, ~47 MB, covers English +
-French) is **bundled** as a Tauri resource (`src-tauri/resources/models/` →
-`$RESOURCE/models/`). For much better accuracy, drop a larger model into
+A multilingual Whisper model (`ggml-base-q5_1.bin`, ~57 MB, covers English +
+French) is **not bundled** — it is downloaded from HuggingFace to
+`{appDataDir}/odo/models/` on first launch (`dictation_model_install`) so
+installers stay small. For much better accuracy, drop a larger model into
 `{appDataDir}/odo/models/` — `ggml-large-v3-turbo-q5_0.bin` (~574 MB) is the
 recommended upgrade: near-`large-v3` accuracy at roughly 8x realtime on CPU,
 and it is preferred automatically over the bundled base model. Other options:
-`ggml-small-q5_1.bin`, `ggml-medium.bin`, bundle under `resources/models/`, set
+`ggml-small-q5_1.bin`, `ggml-medium.bin`, place under a `resources/models/`
+dir searched at runtime, set
 `dictation.modelPath`, or set `WHISPER_MODEL_PATH` — resolution prefers larger
 multilingual models and still honors English-only `ggml-*.en*.bin` for
 `language: "en"`. Alternatively switch `provider` to `"http"` and set `endpoint`
 (+ optional `apiKey`, stored plaintext in config).
 
-Dictation runs on CPU with the ggml **OpenBLAS** backend (`whisper-rs` feature
-`openblas`). Building from source requires `openblas-devel` (Fedora:
-`sudo dnf install -y openblas-devel`); `.cargo/config.toml` supplies the
-`BLAS_INCLUDE_DIRS` and bindgen flags automatically. The Vulkan backend is
-deliberately disabled — on integrated GPUs it saturates shared memory bandwidth
-and freezes the desktop during transcription.
+Dictation runs on CPU via the ggml backends in `whisper-rs`. The BLAS backend
+is **Linux-only**: building from source on Fedora requires `openblas-devel`
+(`sudo dnf install -y openblas-devel`); `.cargo/config.toml` supplies the
+`BLAS_INCLUDE_DIRS` and bindgen flags automatically (CI sets the equivalent
+paths for Ubuntu). On **macOS** whisper-rs-sys links the Accelerate framework
+automatically; on **Windows** whisper.cpp uses its plain CPU backend (no
+OpenBLAS). The Vulkan backend is deliberately disabled — on integrated GPUs it
+saturates shared memory bandwidth and freezes the desktop during transcription.
 
 See `PARITY-REPORT.md` for the complete list of owner placeholders (signing keys, updater, ASR choice, manual
 QA matrix) and platform caveats.
+
+## Build and Release
+
+### Local development requirements
+
+- Node.js 20.19+ / 22.12+ (developed on Node 24) and npm — `npm ci` respects `.npmrc`
+  (`legacy-peer-deps=true`). Do **not** switch to pnpm/yarn/Bun.
+- Rust stable (`rustup`), CMake, a C/C++ toolchain, and `libclang`/`clang` (bindgen).
+- Linux only: WebKitGTK 4.1 + GTK/appindicator/rsvg/patchelf dev packages, and
+  `openblas-devel` (Fedora) / `libopenblas-dev` (Debian/Ubuntu) for dictation.
+- Windows/macOS builds are produced by GitHub Actions — they cannot be built
+  locally on Linux.
+
+### Local build commands
+
+```bash
+npm ci
+npm test                  # vitest
+npm run typecheck         # tsc --noEmit (must be clean)
+npm run build             # Vite production bundle -> dist/
+cd src-tauri
+cargo fmt --check
+cargo check --lib
+cargo test --lib
+cd .. && npm run tauri build   # installers -> src-tauri/target/release/bundle/
+```
+
+### CI/CD workflows (`.github/workflows/`)
+
+- **`ci.yml`** — runs on PRs to `main`, pushes to `main`, and manual dispatch.
+  - `frontend`: `npm ci` → `npm test` → `npm run typecheck` → `npm run build` (Ubuntu).
+  - `rust-linux`: `cargo fmt --check`, `cargo check --lib`, `cargo test --lib` (Ubuntu 24.04, full native deps).
+  - `rust-windows` / `rust-macos` (arm64 + x86_64): `cargo check --lib` — compiles every build script
+    including the whisper.cpp CMake build, catching platform-specific native breakage without
+    duplicating the test suite.
+- **`release.yml`** — runs on tags matching `v*` (e.g. `v1.0.0-beta`) and on manual dispatch.
+  1. `validate` — checks `tauri.conf.json`, `package.json` and `Cargo.toml` versions all match,
+     and that a `v*` tag equals the app version. Marks prereleases (any `-suffix`) automatically.
+  2. `build-linux` (ubuntu-24.04) → AppImage + DEB + RPM.
+  3. `build-windows` (windows-2025) → NSIS `.exe` + MSI.
+  4. `build-macos` (`macos-15` arm64 + `macos-15-intel` x86_64) → one DMG each.
+  5. `release` — only on tag pushes: verifies all 7 expected installers exist, generates
+     `MANIFEST.txt` (sizes + SHA-256) and `checksums.txt`, then creates a **draft** GitHub
+     Release. Nothing is published without manual review. Manual dispatch builds artifacts only.
+
+### Supported platforms & formats
+
+| OS | Arch | Formats |
+|---|---|---|
+| Linux | x86_64 | AppImage, DEB, RPM |
+| Windows | x86_64 | NSIS `.exe`, MSI |
+| macOS | arm64 (Apple Silicon) | DMG |
+| macOS | x86_64 (Intel) | DMG |
+
+No universal macOS binary is produced — each DMG targets one architecture.
+
+### Publishing a release
+
+1. Bump `version` consistently in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`
+   and `package.json` (keep them identical — CI enforces this).
+2. Run the local checks above; commit and push `main`.
+3. Tag and push: `git tag v1.0.0-beta && git push origin v1.0.0-beta`
+4. Wait for the **Release** workflow; review the draft release it creates
+   (Actions → Release → artifacts, or the draft under Releases).
+5. Download each installer and run the manual QA matrix in `PARITY-REPORT.md` §7.
+6. Publish the draft when satisfied.
+
+### Enabling code signing later (all optional)
+
+Unsigned builds are the default and always work. Add these GitHub Secrets to enable signing:
+
+| Secret | Purpose |
+|---|---|
+| `WINDOWS_CERTIFICATE_BASE64` | Base64-encoded `.pfx` (Authenticode cert + private key) |
+| `WINDOWS_CERTIFICATE_PASSWORD` | PFX password |
+| `APPLE_CERTIFICATE` | Base64-encoded `.p12` (Developer ID Application) |
+| `APPLE_CERTIFICATE_PASSWORD` | `.p12` password |
+| `APPLE_SIGNING_IDENTITY` | e.g. `Developer ID Application: Name (TEAMID)` |
+| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | Notarization (app-specific password), **or** `APPLE_API_KEY` + `APPLE_API_ISSUER` + `APPLE_API_KEY_PATH` |
+
+When the secrets are absent the pipeline produces unsigned installers and says so;
+when present, Windows installers are Authenticode-signed with `signtool` and macOS
+apps are signed + notarized by the Tauri bundler via the `APPLE_*` environment.
+Never commit certificates or keys to the repository.
+
+### Known platform limitations
+
+- macOS Intel runners (`macos-15-intel`) are deprecated by GitHub after August 2027;
+  Apple Silicon (`macos-15`) is the primary target.
+- Dictation BLAS acceleration is Linux-only (OpenBLAS); macOS uses Accelerate,
+  Windows uses the plain CPU backend — all functional, Windows is slowest.
+- Installer/runtime QA on Windows and macOS requires real machines — see the
+  manual QA matrix in `PARITY-REPORT.md`. A successful build ≠ verified runtime.

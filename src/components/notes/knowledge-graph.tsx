@@ -88,7 +88,9 @@ function nodeRadius(n: GraphNode): number {
   return 7 + Math.min(15, Math.sqrt(n.degree) * 6);
 }
 
-function isLinkActive(l: GraphLink): boolean {
+function isLinkActive(
+  l: GraphLink
+): l is GraphLink & { source: GraphNode; target: GraphNode } {
   return typeof l.source === 'object' && typeof l.target === 'object';
 }
 

@@ -137,6 +137,7 @@ describe('config, notes and note tags', () => {
         modelPath: null,
         endpoint: null,
         apiKey: null,
+        language: 'auto',
       },
       search: { ftsThreshold: 500 },
     };
@@ -559,11 +560,12 @@ describe('media upload and dictation (raw bytes + headers)', () => {
       text: 'hello world',
       words: 2,
       provider: 'whisper-local',
+      language: 'en',
     };
     invokeMock.mockResolvedValueOnce(response);
     const bytes = new Uint8Array([10, 20, 30]);
     const blob = { type: 'audio/webm', arrayBuffer: async () => bytes.buffer } as unknown as Blob;
-    await expect(api.dictationTranscribe(blob, 'webm')).resolves.toEqual(response);
+    await expect(api.dictationTranscribe(blob, 'webm', 'en')).resolves.toEqual(response);
 
     const [command, body, options] = invokeMock.mock.calls[0];
     expect(command).toBe('dictation_transcribe');
@@ -572,8 +574,20 @@ describe('media upload and dictation (raw bytes + headers)', () => {
       headers: {
         'x-mime-type': 'audio/webm',
         'x-filename': 'dictation.webm',
+        'x-language': 'en',
       },
     });
+  });
+
+  it('dictationTranscribe defaults the language header to auto', async () => {
+    invokeMock.mockResolvedValueOnce({ text: 'salut', words: 1, provider: 'whisper-local' });
+    const blob = {
+      type: 'audio/webm',
+      arrayBuffer: async () => new Uint8Array([1]).buffer,
+    } as unknown as Blob;
+    await api.dictationTranscribe(blob, 'webm');
+    const options = invokeMock.mock.calls[0][2] as { headers: Record<string, string> };
+    expect(options.headers['x-language']).toBe('auto');
   });
 });
 

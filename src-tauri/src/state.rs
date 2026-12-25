@@ -85,6 +85,14 @@ pub struct DictationConfig {
     pub endpoint: Option<String>,
     /// Optional bearer/API key for the HTTP provider (stored in plaintext).
     pub api_key: Option<String>,
+    /// Default dictation language: `"en"`, `"fr"`, or `"auto"`.
+    pub language: String,
+    /// Optional whisper `initial_prompt` — vocabulary/style hints that bias
+    /// spelling and proper nouns (e.g. "Odo Notes, Marie-Dolores, Québec").
+    pub prompt: Option<String>,
+    /// Preload the whisper model into memory at app start so the first
+    /// dictation is fast. Costs ~1 GB RAM once a model is loaded.
+    pub preload: bool,
 }
 
 impl Default for DictationConfig {
@@ -94,6 +102,9 @@ impl Default for DictationConfig {
             model_path: None,
             endpoint: None,
             api_key: None,
+            language: "auto".to_string(),
+            prompt: None,
+            preload: true,
         }
     }
 }

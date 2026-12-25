@@ -1,0 +1,6 @@
+# Required by whisper-rs-sys's `openblas` feature (ggml BLAS backend).
+[env]
+BLAS_INCLUDE_DIRS = "/usr/include/openblas"
+# libclang (bindgen) can't locate its resource headers without the clang
+# binary package — point it at the installed resource dir explicitly.
+BINDGEN_EXTRA_CLANG_ARGS = "-I/usr/lib/clang/23/include"

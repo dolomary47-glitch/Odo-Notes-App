@@ -16,6 +16,7 @@ import {
   Heading3,
   Images,
   Italic,
+  Languages,
   Link2,
   List,
   ListOrdered,
@@ -63,8 +64,15 @@ import {
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { useAudioSource } from '@/hooks/use-media-audio';
+import type { DictationLanguage } from '@/lib/tauri-api';
 
 const WORD_GOAL_PRESETS = [100, 250, 500, 1000, 2000];
+
+const DICTATION_LANGUAGES: { value: DictationLanguage; label: string; short: string }[] = [
+  { value: 'auto', label: 'Auto-detect', short: 'Auto' },
+  { value: 'en', label: 'English', short: 'EN' },
+  { value: 'fr', label: 'Français', short: 'FR' },
+];
 
 type DockTab = 'style' | 'insert';
 
@@ -160,6 +168,8 @@ export interface EditorDockProps {
   onTriggerImageUpload: () => void;
   onTriggerAudioUpload: () => void;
   onToggleRecording: () => void;
+  dictationLanguage: DictationLanguage;
+  onDictationLanguageChange: (lang: DictationLanguage) => void;
   onMoveToFolder: (folderId: string | null) => void;
   onToggleTag: (tagId: string) => void;
   onSetWordGoal: (goal: number | null) => void;
@@ -181,6 +191,8 @@ export function EditorDock({
   onTriggerImageUpload,
   onTriggerAudioUpload,
   onToggleRecording,
+  dictationLanguage,
+  onDictationLanguageChange,
   onMoveToFolder,
   onToggleTag,
   onSetWordGoal,
@@ -521,6 +533,39 @@ export function EditorDock({
         ) : (
           <DockButton icon={Mic} label="Dictate" onClick={onToggleRecording} />
         )}
+
+        {/* ── Dictation language ── */}
+        <Tooltip>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <TooltipTrigger
+                  aria-label="Dictation language"
+                  className={DOCK_MENU_TRIGGER_CLS}
+                />
+              }
+            >
+              <Languages className="h-4 w-4" />
+              <span className="text-xs font-medium">
+                {DICTATION_LANGUAGES.find((l) => l.value === dictationLanguage)?.short ?? 'Auto'}
+              </span>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="end" className="w-44">
+              {DICTATION_LANGUAGES.map((lang) => (
+                <DropdownMenuItem
+                  key={lang.value}
+                  onClick={() => onDictationLanguageChange(lang.value)}
+                >
+                  {lang.label}
+                  {dictationLanguage === lang.value && (
+                    <Check className="ml-auto h-3.5 w-3.5" />
+                  )}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <TooltipContent side="top">Dictation language</TooltipContent>
+        </Tooltip>
 
         {/* ── Media in this note ── */}
         {mediaItems.length > 0 && (

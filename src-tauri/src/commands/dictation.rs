@@ -1,5 +1,7 @@
+use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use percent_encoding::percent_decode_str;
@@ -13,13 +15,63 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia_opus::OpusDecoder;
 use tauri::State;
-use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+use whisper_rs::{
+    get_lang_str, FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters,
+    WhisperState,
+};
 
 use crate::models::{count_words, DictationResponseDto};
 use crate::state::{AppConfig, AppState, Paths};
 
 pub const MAX_AUDIO_BYTES: usize = 25 * 1024 * 1024; // 25 MB ≈ ~20 min of compressed speech
 const TARGET_SAMPLE_RATE: u32 = 16_000;
+
+/// English-only Whisper models (`ggml-*.en*.bin`) can only transcribe English.
+const ENGLISH_MODEL_NAMES: &[&str] = &[
+    "ggml-base.en-q5_1.bin",
+    "ggml-base.en.bin",
+    "ggml-small.en-q5_1.bin",
+    "ggml-small.en.bin",
+    "ggml-tiny.en-q5_1.bin",
+    "ggml-tiny.en.bin",
+];
+/// Multilingual Whisper models — required for French and preferred for auto-detect.
+/// `ggml-base-q5_1.bin` (~47 MB) is bundled as a Tauri resource.
+const MULTILINGUAL_MODEL_NAMES: &[&str] = &[
+    // large-v3-turbo: near-large-v3 accuracy at ~8x realtime on CPU.
+    "ggml-large-v3-turbo-q5_0.bin",
+    "ggml-large-v3-turbo-q8_0.bin",
+    "ggml-large-v3-turbo.bin",
+    "ggml-base-q5_1.bin",
+    "ggml-base.bin",
+    "ggml-small-q5_1.bin",
+    "ggml-small.bin",
+    "ggml-medium.bin",
+    "ggml-large-v3.bin",
+    "ggml-tiny-q5_1.bin",
+    "ggml-tiny.bin",
+];
+
+/// Normalize the `x-language` header / config value to `"en"`, `"fr"`, or `"auto"`.
+pub fn normalize_language(raw: &str) -> Result<&'static str, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "auto" | "detect" => Ok("auto"),
+        "en" | "eng" | "english" => Ok("en"),
+        "fr" | "fra" | "fre" | "french" | "français" => Ok("fr"),
+        other => Err(format!(
+            "Unknown dictation language \"{other}\" (expected en, fr, or auto)"
+        )),
+    }
+}
+
+/// True for English-only GGML model filenames such as `ggml-base.en-q5_1.bin`.
+pub fn is_english_only_model(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    name.contains(".en-") || name.contains(".en.")
+}
 
 fn request_header(request: &tauri::ipc::Request<'_>, name: &str) -> String {
     request
@@ -41,7 +93,13 @@ fn extension_hint(filename: &str) -> Option<String> {
 
 /// Locate the whisper.cpp model file. Order: explicit config path, env var,
 /// app-data models folder, bundled resources, beside the executable.
-pub fn resolve_model_path(paths: &Paths, config: &AppConfig) -> Result<PathBuf, String> {
+/// `language` shapes auto-discovery: `"fr"` only considers multilingual
+/// models, `"auto"` prefers multilingual, `"en"` keeps the English-first order.
+pub fn resolve_model_path(
+    paths: &Paths,
+    config: &AppConfig,
+    language: &str,
+) -> Result<PathBuf, String> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     let config_dir = paths.config_path.parent().map(|p| p.to_path_buf());
 
@@ -75,28 +133,45 @@ pub fn resolve_model_path(paths: &Paths, config: &AppConfig) -> Result<PathBuf, 
         }
     }
 
-    let names = [
-        "ggml-base.en-q5_1.bin",
-        "ggml-base.en.bin",
-        "ggml-base.bin",
-        "ggml-small.en-q5_1.bin",
-        "ggml-small.bin",
-    ];
+    let names: Vec<&str> = match language {
+        // French requires a multilingual model — English-only models cannot
+        // transcribe it, so they are not even considered.
+        "fr" => MULTILINGUAL_MODEL_NAMES.to_vec(),
+        // Auto-detect needs a multilingual model to work; prefer one but keep
+        // English-only models as a fallback (they still transcribe English).
+        "auto" => MULTILINGUAL_MODEL_NAMES
+            .iter()
+            .chain(ENGLISH_MODEL_NAMES.iter())
+            .copied()
+            .collect(),
+        _ => ENGLISH_MODEL_NAMES
+            .iter()
+            .chain(MULTILINGUAL_MODEL_NAMES.iter())
+            .copied()
+            .collect(),
+    };
 
-    for name in names {
+    for name in &names {
         candidates.push(paths.models_dir.join(name));
     }
     if let Some(resource) = &paths.resource_dir {
-        for name in names {
+        for name in &names {
             candidates.push(resource.join("models").join(name));
             candidates.push(resource.join(name));
         }
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            for name in names {
+            for name in &names {
                 candidates.push(dir.join("models").join(name));
                 candidates.push(dir.join(name));
+            }
+            // Dev builds: `src-tauri/resources` sits two levels above
+            // `target/{debug,release}` where the executable lives.
+            let dev_resources = dir.join("../..").join("resources");
+            for name in &names {
+                candidates.push(dev_resources.join("models").join(name));
+                candidates.push(dev_resources.join(name));
             }
         }
     }
@@ -108,7 +183,7 @@ pub fn resolve_model_path(paths: &Paths, config: &AppConfig) -> Result<PathBuf, 
     }
 
     Err(format!(
-        "Local Whisper model not found. Place ggml-base.en-q5_1.bin in {} or set \"dictation.modelPath\" in config.json.",
+        "Local Whisper model not found for language \"{language}\". Place a model in {} or set \"dictation.modelPath\" in config.json (English: ggml-base.en-q5_1.bin; French/auto: ggml-base.bin or ggml-small.bin).",
         paths.models_dir.display()
     ))
 }
@@ -252,43 +327,227 @@ pub fn resample_to_16k(input: &[f32], from_rate: u32) -> Vec<f32> {
     }
 }
 
-pub fn transcribe_samples(model_path: &Path, samples_16k: &[f32]) -> Result<String, String> {
-    let model_string = model_path
+/// Transcribe 16 kHz mono samples. Returns `(text, language)` where `language`
+/// is the effective language code — for `"auto"` this is whatever whisper.cpp
+/// detected, otherwise the requested code.
+///
+/// Note: `FullParams::set_detect_language(true)` is *detect-only* in
+/// whisper.cpp — it returns before decoding any segments. Auto-detect that
+/// still transcribes is `set_language(None)` (or `Some("auto")`).
+/// Loaded whisper states keyed by canonical model path. Loading a 574 MB model
+/// and allocating its compute buffers costs seconds — dictation reuses one
+/// state per model for the app's lifetime (`whisper_full` resets results).
+fn whisper_state_cache() -> &'static Mutex<HashMap<PathBuf, WhisperState>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, WhisperState>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Load `model_path` into the shared state cache if it isn't already there.
+/// This is the expensive part (disk read + buffer allocation) — callers that
+/// only need the model resident (warmup) can use it directly.
+pub fn ensure_whisper_state(model_path: &Path) -> Result<(), String> {
+    let key = model_path
+        .canonicalize()
+        .unwrap_or_else(|_| model_path.to_path_buf());
+    let mut cache = whisper_state_cache()
+        .lock()
+        .map_err(|_| "Whisper state cache poisoned".to_string())?;
+    if cache.contains_key(&key) {
+        return Ok(());
+    }
+    let model_string = key
         .to_str()
         .ok_or_else(|| "Whisper model path is not valid UTF-8".to_string())?;
     let context =
         WhisperContext::new_with_params(model_string, WhisperContextParameters::default())
             .map_err(|error| format!("Failed to load Whisper model: {error}"))?;
-    let mut state = context
+    let state = context
         .create_state()
         .map_err(|error| format!("Failed to initialise Whisper: {error}"))?;
+    cache.insert(key, state);
+    Ok(())
+}
+
+/// Preload whisper models for every supported language at app start so the
+/// first dictation doesn't pay the model-load cost. Best-effort: a missing
+/// model is ignored (dictation will surface the proper error later).
+pub fn warmup_dictation_models(paths: &Paths, config: &AppConfig) {
+    if !config.dictation.preload {
+        return;
+    }
+    if config.dictation.provider.trim().eq_ignore_ascii_case("http")
+        || config.dictation.provider.trim().eq_ignore_ascii_case("whisper-http")
+        || config.dictation.provider.trim().eq_ignore_ascii_case("zai-asr")
+    {
+        return;
+    }
+    for language in ["auto", "en", "fr"] {
+        match resolve_model_path(paths, config, language) {
+            Ok(model) => {
+                if let Err(error) = ensure_whisper_state(&model) {
+                    eprintln!("dictation warmup ({language}): {error}");
+                }
+            }
+            Err(_) => {} // no model installed — nothing to warm
+        }
+    }
+}
+
+pub fn transcribe_samples(
+    model_path: &Path,
+    samples_16k: &[f32],
+    language: &str,
+    initial_prompt: Option<&str>,
+) -> Result<(String, String), String> {
+    ensure_whisper_state(model_path)?;
+    let key = model_path
+        .canonicalize()
+        .unwrap_or_else(|_| model_path.to_path_buf());
+    let mut cache = whisper_state_cache()
+        .lock()
+        .map_err(|_| "Whisper state cache poisoned".to_string())?;
+    let state = cache
+        .get_mut(&key)
+        .ok_or_else(|| "Whisper state cache inconsistent".to_string())?;
     let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+    // whisper.cpp defaults to min(4, cores). Cap at 6 so transcription doesn't
+    // saturate every logical core and freeze the UI on small machines.
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get().min(6) as i32)
+        .unwrap_or(4);
+    params.set_n_threads(threads);
     params.set_print_special(false);
     params.set_print_progress(false);
     params.set_print_realtime(false);
     params.set_print_timestamps(false);
     params.set_translate(false);
+    match language {
+        "en" | "fr" => params.set_language(Some(language)),
+        // nullptr/"auto" → whisper.cpp detects the language, then decodes.
+        _ => params.set_language(None),
+    }
+    if let Some(prompt) = initial_prompt.map(str::trim).filter(|p| !p.is_empty()) {
+        params.set_initial_prompt(prompt);
+    }
 
     state
         .full(params, samples_16k)
         .map_err(|error| format!("Transcription failed: {error}"))?;
 
+    // For explicit languages report the request; for "auto" report whatever
+    // whisper.cpp detected (state->lang_id is only meaningful after full()).
+    let detected = if language == "auto" {
+        get_lang_str(state.full_lang_id_from_state())
+            .unwrap_or("auto")
+            .to_string()
+    } else {
+        language.to_string()
+    };
+
     let mut text = String::new();
     for segment in state.as_iter() {
         text.push_str(&segment.to_string());
     }
-    Ok(text.trim().to_string())
+    Ok((text.trim().to_string(), detected))
 }
 
+/// Words whisper.cpp emits as non-speech annotations (`(music)`,
+/// `[BLANK_AUDIO]`, `(laughter)` …). Stripped from dictated text.
+const NON_SPEECH_TAGS: &[&str] = &[
+    "music", "singing", "applause", "laughter", "laughs", "noise", "silence",
+    "inaudible", "blank audio", "blank_audio", "foreign", "beep", "static",
+];
+
+/// Remove parenthesized/bracketed whisper artifacts, collapse whitespace, and
+/// make sure the first letter is capitalized. Conservative on purpose —
+/// anything that looks like real speech is left alone.
+pub fn cleanup_transcription(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '(' || ch == '[' {
+            let close = if ch == '(' { ')' } else { ']' };
+            let mut inner = String::new();
+            let mut closed = false;
+            for next in chars.by_ref() {
+                if next == close {
+                    closed = true;
+                    break;
+                }
+                inner.push(next);
+            }
+            if closed {
+                let normalized: String = inner
+                    .chars()
+                    .map(|c| if c == '_' { ' ' } else { c })
+                    .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+                    .collect::<String>()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .to_lowercase();
+                let is_artifact = NON_SPEECH_TAGS.contains(&normalized.as_str())
+                    || (!normalized.is_empty()
+                        && normalized
+                            .split(' ')
+                            .all(|word| NON_SPEECH_TAGS.contains(&word)));
+                if !is_artifact {
+                    out.push(ch);
+                    out.push_str(&inner);
+                    out.push(close);
+                }
+            } else {
+                // Unterminated — keep the opening char and what we consumed.
+                out.push(ch);
+                out.push_str(&inner);
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+
+    let cleaned = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = cleaned.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+/// Returns `(text, effective_language)`. Local whisper reports the language it
+/// actually used (detected for "auto"); the HTTP provider keeps the request.
 fn transcribe_local(
     paths: &Paths,
     config: &AppConfig,
     bytes: &[u8],
     ext_hint: Option<&str>,
-) -> Result<String, String> {
-    let model_path = resolve_model_path(paths, config)?;
+    language: &str,
+) -> Result<(String, String), String> {
+    let model_path = resolve_model_path(paths, config, language)?;
+    if language == "fr" && is_english_only_model(&model_path) {
+        return Err(format!(
+            "French dictation requires a multilingual Whisper model (e.g. ggml-base.bin or ggml-small.bin). Place one in {} or set \"dictation.modelPath\" in config.json, or switch dictation.provider to \"http\".",
+            paths.models_dir.display()
+        ));
+    }
+    let started = std::time::Instant::now();
     let samples = decode_to_16k_mono(bytes, ext_hint)?;
-    transcribe_samples(&model_path, &samples)
+    let decode_ms = started.elapsed().as_millis();
+    let result = transcribe_samples(
+        &model_path,
+        &samples,
+        language,
+        config.dictation.prompt.as_deref(),
+    )
+    .map(|(text, detected)| (cleanup_transcription(&text), detected));
+    eprintln!(
+        "dictation: {} samples ({:.1}s audio), decode {}ms, total {}ms",
+        samples.len(),
+        samples.len() as f64 / 16_000.0,
+        decode_ms,
+        started.elapsed().as_millis()
+    );
+    result
 }
 
 async fn transcribe_http(
@@ -296,6 +555,7 @@ async fn transcribe_http(
     bytes: Vec<u8>,
     filename: &str,
     mime: &str,
+    language: &str,
 ) -> Result<String, String> {
     let endpoint = config
         .dictation
@@ -316,7 +576,11 @@ async fn transcribe_http(
         .file_name(filename.to_string())
         .mime_str(mime_type)
         .map_err(|error| format!("Invalid audio MIME type: {error}"))?;
-    let form = reqwest::multipart::Form::new().part("audio", part);
+    let mut form = reqwest::multipart::Form::new().part("audio", part);
+    // whisper.cpp server accepts a `language` form field; "auto" is its default.
+    if language != "auto" {
+        form = form.text("language", language.to_string());
+    }
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(60))
@@ -383,6 +647,7 @@ pub async fn dictation_transcribe(
         filename
     };
     let mime = request_header(&request, "x-mime-type");
+    let language = normalize_language(&request_header(&request, "x-language"))?;
 
     let config = state.config_snapshot();
     let provider = {
@@ -394,19 +659,22 @@ pub async fn dictation_transcribe(
         }
     };
 
-    let text = match provider.to_ascii_lowercase().as_str() {
+    // `(text, effective_language)` — the local provider reports the language
+    // whisper actually used; the HTTP provider keeps the requested one.
+    let (text, effective_language) = match provider.to_ascii_lowercase().as_str() {
         "whisper-local" => {
             let paths = state.paths.clone();
             let config_for_task = config.clone();
             let ext_hint = extension_hint(&filename);
             tauri::async_runtime::spawn_blocking(move || {
-                transcribe_local(&paths, &config_for_task, &bytes, ext_hint.as_deref())
+                transcribe_local(&paths, &config_for_task, &bytes, ext_hint.as_deref(), language)
             })
             .await
             .map_err(|error| error.to_string())?
         }
         "http" | "whisper-http" | "zai-asr" => {
-            transcribe_http(&config, bytes, &filename, &mime).await
+            let text = transcribe_http(&config, bytes, &filename, &mime, language).await?;
+            Ok((cleanup_transcription(&text), language.to_string()))
         }
         other => {
             return Err(format!("Unknown dictation provider \"{other}\""));
@@ -421,5 +689,6 @@ pub async fn dictation_transcribe(
         words: count_words(&text),
         text,
         provider,
+        language: effective_language,
     })
 }

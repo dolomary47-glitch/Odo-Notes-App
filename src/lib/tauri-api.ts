@@ -137,7 +137,10 @@ export interface DictationResponse {
   text: string;
   words: number;
   provider: string;
+  language?: string;
 }
+
+export type DictationLanguage = 'auto' | 'en' | 'fr';
 
 export interface AppConfig {
   dictation: {
@@ -145,6 +148,7 @@ export interface AppConfig {
     modelPath?: string | null;
     endpoint?: string | null;
     apiKey?: string | null;
+    language?: string; // "auto" | "en" | "fr"
   };
   search: {
     ftsThreshold: number;
@@ -535,12 +539,17 @@ export async function resolveAudioSource(
 // ── Dictation ───────────────────────────────────────────────────────────────
 
 /** Send recorded audio bytes to the Rust ASR pipeline; returns `{text, words, provider}`. */
-export async function dictationTranscribe(blob: Blob, ext: string): Promise<DictationResponse> {
+export async function dictationTranscribe(
+  blob: Blob,
+  ext: string,
+  language: DictationLanguage = 'auto'
+): Promise<DictationResponse> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   return invoke<DictationResponse>('dictation_transcribe', bytes, {
     headers: {
       'x-mime-type': blob.type || 'audio/webm',
       'x-filename': `dictation.${ext}`,
+      'x-language': language,
     },
   });
 }

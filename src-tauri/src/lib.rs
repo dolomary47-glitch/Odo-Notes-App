@@ -84,6 +84,15 @@ pub fn run() {
     }));
 
     builder
+        // WebKitGTK (Linux) denies getUserMedia unless the app answers the
+        // permission-request signal; grant microphone access for dictation.
+        .on_permission_request(|_webview, kind| {
+            use tauri::webview::{PermissionKind, PermissionResponse};
+            match kind {
+                PermissionKind::Microphone => PermissionResponse::Allow,
+                _ => PermissionResponse::Default,
+            }
+        })
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_log::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
@@ -120,7 +129,26 @@ pub fn run() {
                 eprintln!("Applied migrations: {}", report.applied.join(", "));
             }
             let pool = db::open_pool(&paths.db_path).map_err(|e| e.to_string())?;
+            // Preload the whisper model(s) in the background so the first
+            // dictation doesn't block on a multi-hundred-MB model load.
+            let warmup_paths = paths.clone();
+            let warmup_config = config.clone();
+            std::thread::spawn(move || {
+                commands::dictation::warmup_dictation_models(&warmup_paths, &warmup_config);
+            });
             app.manage(AppState::new(pool, config, paths));
+
+            // WebKitGTK ships with `enable-media-stream` off, so getUserMedia
+            // never even reaches the permission handler without this.
+            #[cfg(target_os = "linux")]
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.with_webview(|webview| {
+                    use webkit2gtk::{SettingsExt, WebViewExt};
+                    if let Some(settings) = webview.inner().settings() {
+                        settings.set_enable_media_stream(true);
+                    }
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -263,6 +263,7 @@ pub struct DictationResponseDto {
     pub text: String,
     pub words: i64,
     pub provider: String,
+    pub language: String,
 }
 
 // ── Inputs ──────────────────────────────────────────────────────────────────

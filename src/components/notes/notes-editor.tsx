@@ -91,6 +91,7 @@ import {
   openExternalUrl,
   saveMarkdownFile,
   setWindowTitle,
+  type DictationLanguage,
 } from '@/lib/tauri-api';
 
 export interface TocHeading {
@@ -374,6 +375,8 @@ function LeftPaneContent({
   isRecording,
   recordingSeconds,
   handleToggleRecording,
+  dictationLanguage,
+  onDictationLanguageChange,
   handleMoveToFolder,
   handleToggleTag,
   canUndo,
@@ -439,6 +442,8 @@ function LeftPaneContent({
   isRecording: boolean;
   recordingSeconds: number;
   handleToggleRecording: () => void;
+  dictationLanguage: DictationLanguage;
+  onDictationLanguageChange: (lang: DictationLanguage) => void;
   handleMoveToFolder: (folderId: string | null) => void;
   handleToggleTag: (tagId: string) => void;
   canUndo: boolean;
@@ -1000,6 +1005,8 @@ function LeftPaneContent({
                 onTriggerImageUpload={triggerImageUpload}
                 onTriggerAudioUpload={triggerAudioUpload}
                 onToggleRecording={handleToggleRecording}
+                dictationLanguage={dictationLanguage}
+                onDictationLanguageChange={onDictationLanguageChange}
                 onMoveToFolder={handleMoveToFolder}
                 onToggleTag={handleToggleTag}
                 onSetWordGoal={setWordGoal}
@@ -1173,6 +1180,14 @@ export function NotesEditor() {
   const [showEmptyTrashDialog, setShowEmptyTrashDialog] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [dictationLanguage, setDictationLanguage] = useState<DictationLanguage>(() => {
+    try {
+      const saved = window.localStorage.getItem('odo:dictation-language');
+      return saved === 'en' || saved === 'fr' || saved === 'auto' ? saved : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
   const [viewMode, setViewMode] = useState<ViewMode>('rich');
   // Rich (WYSIWYG) is the default view; a saved preference is restored on mount.
   // The WYSIWYG surface mounts only after the opened note's content has been
@@ -1218,6 +1233,7 @@ export function NotesEditor() {
   const dictationChunksRef = useRef<Blob[]>([]);
   const dictationCaretRef = useRef({ start: 0, end: 0 });
   const dictationDiscardRef = useRef(false);
+  const dictationLanguageRef = useRef<DictationLanguage>(dictationLanguage);
   const contentRef = useRef('');
   const lastPushedContentRef = useRef('');
   const lastPushedTitleRef = useRef('');
@@ -2005,7 +2021,7 @@ export function NotesEditor() {
           : blob.type.includes('ogg')
             ? 'ogg'
             : 'webm';
-        const data = await dictationTranscribe(blob, ext);
+        const data = await dictationTranscribe(blob, ext, dictationLanguageRef.current);
         if (!data?.text) {
           toast.error('Transcription failed', { id: 'dictation' });
           return;
@@ -2039,9 +2055,16 @@ export function NotesEditor() {
           updateContentLocal(newContent);
           commitHistory(newContent, newContent.length, false);
         }
-        toast.success(`Dictated ${text.trim().split(/\s+/).length} words`, {
-          id: 'dictation',
-        });
+        const detectedTag =
+          dictationLanguageRef.current === 'auto' &&
+          data.language &&
+          data.language !== 'auto'
+            ? ` · ${data.language.toUpperCase()}`
+            : '';
+        toast.success(
+          `Dictated ${text.trim().split(/\s+/).length} words${detectedTag}`,
+          { id: 'dictation' }
+        );
       } catch (err) {
         const detail =
           typeof err === 'string' ? err : err instanceof Error ? err.message : '';
@@ -2057,6 +2080,16 @@ export function NotesEditor() {
   const stopDictationTracks = useCallback(() => {
     dictationStreamRef.current?.getTracks().forEach((t) => t.stop());
     dictationStreamRef.current = null;
+  }, []);
+
+  const handleDictationLanguageChange = useCallback((lang: DictationLanguage) => {
+    dictationLanguageRef.current = lang;
+    setDictationLanguage(lang);
+    try {
+      window.localStorage.setItem('odo:dictation-language', lang);
+    } catch {
+      /* storage unavailable */
+    }
   }, []);
 
   const handleToggleRecording = useCallback(() => {
@@ -2348,6 +2381,8 @@ export function NotesEditor() {
           isRecording={isRecording}
           recordingSeconds={recordingSeconds}
           handleToggleRecording={handleToggleRecording}
+          dictationLanguage={dictationLanguage}
+          onDictationLanguageChange={handleDictationLanguageChange}
           handleMoveToFolder={handleMoveToFolder}
           handleToggleTag={handleToggleTag}
           canUndo={canUndo}

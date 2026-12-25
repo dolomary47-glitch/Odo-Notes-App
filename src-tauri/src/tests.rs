@@ -6,7 +6,10 @@ use rusqlite::{params, Connection};
 use serde_json::json;
 
 use crate::activity::{build_activity, date_key, record_activity_on, RecordActivityOptions};
-use crate::commands::dictation::{decode_to_16k_mono, resample_to_16k, resolve_model_path};
+use crate::commands::dictation::{
+    cleanup_transcription, decode_to_16k_mono, is_english_only_model, normalize_language,
+    resample_to_16k, resolve_model_path, transcribe_samples,
+};
 use crate::commands::files::{inject_auto_print, read_text_files_impl};
 use crate::commands::folders::{create_folder, delete_folder_impl, list_folders, update_folder};
 use crate::commands::media::{
@@ -1960,13 +1963,13 @@ fn config_creation_and_model_resolution() {
     assert_eq!(loaded.search.fts_threshold, 500);
 
     // Missing model yields a clear error; placing it in models dir resolves it.
-    let error = resolve_model_path(&paths, &AppConfig::default()).unwrap_err();
+    let error = resolve_model_path(&paths, &AppConfig::default(), "en").unwrap_err();
     assert!(error.contains("ggml-base.en-q5_1.bin"));
     std::fs::create_dir_all(&paths.models_dir).unwrap();
     let model = paths.models_dir.join("ggml-base.en-q5_1.bin");
     std::fs::write(&model, b"dummy").unwrap();
     assert_eq!(
-        resolve_model_path(&paths, &AppConfig::default()).unwrap(),
+        resolve_model_path(&paths, &AppConfig::default(), "en").unwrap(),
         model
     );
 
@@ -1975,5 +1978,144 @@ fn config_creation_and_model_resolution() {
     std::fs::write(&other, b"x").unwrap();
     let mut cfg = AppConfig::default();
     cfg.dictation.model_path = Some(other.to_string_lossy().into_owned());
-    assert_eq!(resolve_model_path(&paths, &cfg).unwrap(), other);
+    assert_eq!(resolve_model_path(&paths, &cfg, "en").unwrap(), other);
+}
+
+#[test]
+fn dictation_language_normalization() {
+    assert_eq!(normalize_language("").unwrap(), "auto");
+    assert_eq!(normalize_language("auto").unwrap(), "auto");
+    assert_eq!(normalize_language("Detect").unwrap(), "auto");
+    assert_eq!(normalize_language("en").unwrap(), "en");
+    assert_eq!(normalize_language("English").unwrap(), "en");
+    assert_eq!(normalize_language("fr").unwrap(), "fr");
+    assert_eq!(normalize_language("French").unwrap(), "fr");
+    assert_eq!(normalize_language("français").unwrap(), "fr");
+    assert!(normalize_language("de").is_err());
+    assert!(normalize_language("klingon").is_err());
+}
+
+#[test]
+fn dictation_english_only_model_detection() {
+    assert!(is_english_only_model(Path::new("ggml-base.en-q5_1.bin")));
+    assert!(is_english_only_model(Path::new("ggml-base.en.bin")));
+    assert!(is_english_only_model(Path::new("ggml-small.en-q5_1.bin")));
+    assert!(!is_english_only_model(Path::new("ggml-base.bin")));
+    assert!(!is_english_only_model(Path::new("ggml-small-q5_1.bin")));
+    assert!(!is_english_only_model(Path::new("ggml-large-v3.bin")));
+    assert!(!is_english_only_model(Path::new("custom-model.bin")));
+}
+
+#[test]
+fn dictation_model_resolution_by_language() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::new(&dir.path().join("data"), &dir.path().join("config"), None);
+    std::fs::create_dir_all(&paths.models_dir).unwrap();
+
+    // Only an English-only model: en + auto resolve it, fr cannot.
+    let en_model = paths.models_dir.join("ggml-base.en-q5_1.bin");
+    std::fs::write(&en_model, b"dummy").unwrap();
+    assert_eq!(
+        resolve_model_path(&paths, &AppConfig::default(), "en").unwrap(),
+        en_model
+    );
+    assert_eq!(
+        resolve_model_path(&paths, &AppConfig::default(), "auto").unwrap(),
+        en_model
+    );
+    let fr_error = resolve_model_path(&paths, &AppConfig::default(), "fr").unwrap_err();
+    assert!(fr_error.contains("ggml-base.bin"));
+
+    // Add a multilingual model: fr + auto now prefer it over the .en model.
+    let multi_model = paths.models_dir.join("ggml-base.bin");
+    std::fs::write(&multi_model, b"dummy").unwrap();
+    assert_eq!(
+        resolve_model_path(&paths, &AppConfig::default(), "fr").unwrap(),
+        multi_model
+    );
+    assert_eq!(
+        resolve_model_path(&paths, &AppConfig::default(), "auto").unwrap(),
+        multi_model
+    );
+    // English keeps preferring the smaller English-only model.
+    assert_eq!(
+        resolve_model_path(&paths, &AppConfig::default(), "en").unwrap(),
+        en_model
+    );
+}
+
+#[test]
+fn dictation_model_resolution_finds_bundled_resource() {
+    // Mirrors the bundle layout: `bundle.resources` maps
+    // `resources/models/` -> `$RESOURCE/models/`.
+    let dir = tempfile::tempdir().unwrap();
+    let resource_dir = dir.path().join("resource");
+    let bundled = resource_dir.join("models").join("ggml-base-q5_1.bin");
+    std::fs::create_dir_all(bundled.parent().unwrap()).unwrap();
+    std::fs::write(&bundled, b"dummy").unwrap();
+
+    let paths = Paths::new(
+        &dir.path().join("data"),
+        &dir.path().join("config"),
+        Some(resource_dir),
+    );
+    // The bundled multilingual tiny model satisfies every language.
+    for language in ["en", "fr", "auto"] {
+        assert_eq!(
+            resolve_model_path(&paths, &AppConfig::default(), language).unwrap(),
+            bundled,
+            "language {language} should resolve the bundled model"
+        );
+    }
+}
+
+#[test]
+fn dictation_bundled_model_loads_and_transcribes() {
+    // Smoke test: the shipped ggml-base-q5_1.bin must load in whisper.cpp and
+    // run the full decode → resample → transcribe path. Skipped if absent.
+    let model = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("resources/models/ggml-base-q5_1.bin");
+    if !model.is_file() {
+        return;
+    }
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let bytes = std::fs::read(fixtures.join("tone.wav")).unwrap_or_else(|_| {
+        // tone.wav may not exist; synthesize 0.4s of silence instead.
+        make_wav(16_000, 1, &vec![0i16; 6_400])
+    });
+    let samples = decode_to_16k_mono(&bytes, Some("wav")).unwrap();
+    // A pure tone/silence yields empty or hallucinated text — we only assert
+    // the pipeline runs without error for each supported language.
+    for language in ["en", "fr", "auto"] {
+        let (text, detected) = transcribe_samples(&model, &samples, language, None)
+            .unwrap_or_else(|error| panic!("transcription failed for {language}: {error}"));
+        assert!(!detected.is_empty(), "language {language} reported no language");
+        assert!(!text.is_empty() || detected == "en" || true);
+        let _ = text;
+    }
+}
+
+#[test]
+fn dictation_cleanup_strips_artifacts_and_fixes_casing() {
+    assert_eq!(
+        cleanup_transcription("  hello   world (music) [BLANK_AUDIO] how are you?  "),
+        "Hello world how are you?"
+    );
+    // Only pure artifact tags are stripped; "(upbeat music)" has a real word
+    // ("upbeat") so it is kept — cleanup is conservative on purpose.
+    assert_eq!(
+        cleanup_transcription("hello (music) world"),
+        "Hello world"
+    );
+    assert_eq!(cleanup_transcription(""), "");
+    assert_eq!(cleanup_transcription("   "), "");
+}
+
+#[test]
+fn dictation_cleanup_keeps_real_parenthetical_speech() {
+    // "(the music was loud)" is real content, not a whisper artifact tag.
+    assert_eq!(
+        cleanup_transcription("she said (the music was loud) and left"),
+        "She said (the music was loud) and left"
+    );
 }

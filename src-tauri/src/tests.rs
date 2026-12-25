@@ -16,6 +16,7 @@ use crate::commands::media::{
     extension_for_mime, extract_id_from_uri, media_info_impl, protocol_response,
     read_media_bytes_impl, resolve_range, upload_media_impl, RangeDecision, MAX_MEDIA_SIZE,
 };
+use crate::commands::model_install::model_status_impl;
 use crate::commands::notes::{
     add_note_tag_impl, bulk_delete_notes_impl, create_note, delete_note_impl, get_note_impl,
     list_note_tags, list_notes, remove_note_tag_impl, reorder_notes_impl, restore_note_impl,
@@ -2073,8 +2074,7 @@ fn dictation_model_resolution_finds_bundled_resource() {
 fn dictation_bundled_model_loads_and_transcribes() {
     // Smoke test: the shipped ggml-base-q5_1.bin must load in whisper.cpp and
     // run the full decode → resample → transcribe path. Skipped if absent.
-    let model = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("resources/models/ggml-base-q5_1.bin");
+    let model = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/models/ggml-base-q5_1.bin");
     if !model.is_file() {
         return;
     }
@@ -2089,7 +2089,10 @@ fn dictation_bundled_model_loads_and_transcribes() {
     for language in ["en", "fr", "auto"] {
         let (text, detected) = transcribe_samples(&model, &samples, language, None)
             .unwrap_or_else(|error| panic!("transcription failed for {language}: {error}"));
-        assert!(!detected.is_empty(), "language {language} reported no language");
+        assert!(
+            !detected.is_empty(),
+            "language {language} reported no language"
+        );
         assert!(!text.is_empty() || detected == "en" || true);
         let _ = text;
     }
@@ -2103,10 +2106,7 @@ fn dictation_cleanup_strips_artifacts_and_fixes_casing() {
     );
     // Only pure artifact tags are stripped; "(upbeat music)" has a real word
     // ("upbeat") so it is kept — cleanup is conservative on purpose.
-    assert_eq!(
-        cleanup_transcription("hello (music) world"),
-        "Hello world"
-    );
+    assert_eq!(cleanup_transcription("hello (music) world"), "Hello world");
     assert_eq!(cleanup_transcription(""), "");
     assert_eq!(cleanup_transcription("   "), "");
 }
@@ -2118,4 +2118,60 @@ fn dictation_cleanup_keeps_real_parenthetical_speech() {
         cleanup_transcription("she said (the music was loud) and left"),
         "She said (the music was loud) and left"
     );
+}
+
+#[test]
+fn model_status_reports_missing_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::new(&dir.path().join("data"), &dir.path().join("config"), None);
+    let status = model_status_impl(&paths, &AppConfig::default());
+    assert!(status.needed);
+    assert!(!status.installed);
+    assert!(status.path.is_none());
+}
+
+#[test]
+fn model_status_not_needed_for_http_provider() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::new(&dir.path().join("data"), &dir.path().join("config"), None);
+    let mut config = AppConfig::default();
+    config.dictation.provider = "http".to_string();
+    let status = model_status_impl(&paths, &config);
+    assert!(!status.needed);
+    assert!(!status.installed);
+}
+
+#[test]
+fn model_status_detects_model_in_models_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::new(&dir.path().join("data"), &dir.path().join("config"), None);
+    std::fs::create_dir_all(&paths.models_dir).unwrap();
+    let model = paths.models_dir.join("ggml-base-q5_1.bin");
+    std::fs::write(&model, b"dummy").unwrap();
+    let status = model_status_impl(&paths, &AppConfig::default());
+    assert!(status.needed);
+    assert!(status.installed);
+    assert_eq!(
+        status.path.as_deref(),
+        Some(model.to_string_lossy().as_ref())
+    );
+}
+
+#[test]
+fn model_status_fr_ignores_english_only_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::new(&dir.path().join("data"), &dir.path().join("config"), None);
+    std::fs::create_dir_all(&paths.models_dir).unwrap();
+    std::fs::write(paths.models_dir.join("ggml-base.en.bin"), b"dummy").unwrap();
+
+    // English resolves the .en model; French must keep reporting missing so
+    // the multilingual model gets downloaded.
+    let mut config = AppConfig::default();
+    config.dictation.language = "en".to_string();
+    assert!(model_status_impl(&paths, &config).installed);
+
+    config.dictation.language = "fr".to_string();
+    let status = model_status_impl(&paths, &config);
+    assert!(status.needed);
+    assert!(!status.installed);
 }

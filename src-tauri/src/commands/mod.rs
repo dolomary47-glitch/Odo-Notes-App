@@ -3,6 +3,7 @@ pub mod files;
 pub mod folders;
 pub mod graph;
 pub mod media;
+pub mod model_install;
 pub mod notes;
 pub mod stats;
 pub mod tags;

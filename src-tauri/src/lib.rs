@@ -15,7 +15,9 @@ use std::path::{Path, PathBuf};
 
 use tauri::Manager;
 
-use crate::commands::{dictation, files, folders, graph, media, notes, stats, tags, versions};
+use crate::commands::{
+    dictation, files, folders, graph, media, model_install, notes, stats, tags, versions,
+};
 use crate::state::{load_or_create_config, AppState, Paths};
 
 /// On first launch, copy a legacy `custom.db` shipped beside the executable
@@ -185,6 +187,8 @@ pub fn run() {
             media::media_info,
             media::media_read,
             dictation::dictation_transcribe,
+            model_install::dictation_model_status,
+            model_install::dictation_model_install,
             files::files_read_text,
             files::files_write_text,
             files::files_read_bytes,

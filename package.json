@@ -2,7 +2,7 @@
   "name": "odo-notes-desktop",
   "private": true,
   "version": "1.0.0-beta",
-  "description": "Odo Notes \u2014 A quiet space for thoughts to connect.",
+  "description": "Odo Notes — A quiet space for thoughts to connect.",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -84,6 +84,7 @@
     "motion": "^15.0.2",
     "next-themes": "^0.4.6",
     "react": "^19.0.0",
+    "react-aria-components": "^1.23.0",
     "react-day-picker": "^9.8.0",
     "react-dom": "^19.0.0",
     "react-hook-form": "^7.60.0",

@@ -291,6 +291,41 @@ export async function getAppConfig(): Promise<AppConfig> {
   return invoke<AppConfig>('config_get');
 }
 
+// ── Dictation model install ─────────────────────────────────────────────────
+
+export interface DictationModelStatus {
+  needed: boolean;
+  installed: boolean;
+  path: string | null;
+}
+
+export interface DictationModelProgress {
+  phase: string;
+  receivedBytes: number;
+  totalBytes: number;
+}
+
+/** Whether the local whisper model is required and already present. */
+export async function dictationModelStatus(): Promise<DictationModelStatus> {
+  return invoke<DictationModelStatus>('dictation_model_status');
+}
+
+/**
+ * Download the default whisper model into the app-data models dir.
+ * `onProgress` receives streamed `{phase, receivedBytes, totalBytes}` updates
+ * over a Tauri Channel; resolves with the post-install status.
+ */
+export async function ensureDictationModel(
+  onProgress: (progress: DictationModelProgress) => void
+): Promise<DictationModelStatus> {
+  const { Channel } = await import('@tauri-apps/api/core');
+  const channel = new Channel<DictationModelProgress>();
+  channel.onmessage = onProgress;
+  return invoke<DictationModelStatus>('dictation_model_install', {
+    onProgress: channel,
+  });
+}
+
 // ── Notes ───────────────────────────────────────────────────────────────────
 
 export async function notesList(filter: NotesFilter = {}): Promise<{ notes: RawNoteDto[] }> {

@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { bootModelInstall, waitForModelReady } from '@/lib/model-install';
 import { ThemeProvider, useTheme } from 'next-themes';
 import { Toaster } from '@/components/ui/toast';
 import { AppBootOverlay } from '@/components/app-boot-overlay';
@@ -184,6 +185,9 @@ function AppPage() {
       fetchFolders(),
       fetchTags(),
       hydrateConfig(),
+      // The boot overlay stays up until the dictation model check/install
+      // resolves — first launch downloads ~57 MB with a progress bar.
+      waitForModelReady(),
     ]).then(() => {
       if (cancelled) return;
       // Two frames: make sure the first fully-rendered frame has committed
@@ -232,6 +236,12 @@ function AppPage() {
 }
 
 export default function App() {
+  // Kick off the dictation model check/download once; the boot overlay
+  // reflects progress via `odo:model-status` events.
+  useEffect(() => {
+    bootModelInstall();
+  }, []);
+
   return (
     <ThemeProvider
       attribute="class"

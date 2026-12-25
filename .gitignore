@@ -27,3 +27,6 @@ dist-ssr
 source of truth/
 src-tauri/target/
 src-tauri/gen/
+
+# Downloaded at runtime on first launch (see dictation_model_install)
+src-tauri/resources/models/*.bin

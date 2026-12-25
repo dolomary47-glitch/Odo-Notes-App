@@ -36,7 +36,8 @@ const ENGLISH_MODEL_NAMES: &[&str] = &[
     "ggml-tiny.en.bin",
 ];
 /// Multilingual Whisper models — required for French and preferred for auto-detect.
-/// `ggml-base-q5_1.bin` (~47 MB) is bundled as a Tauri resource.
+/// `ggml-base-q5_1.bin` (~57 MB) is downloaded to the app-data models dir on
+/// first launch (`dictation_model_install`) rather than bundled.
 const MULTILINGUAL_MODEL_NAMES: &[&str] = &[
     // large-v3-turbo: near-large-v3 accuracy at ~8x realtime on CPU.
     "ggml-large-v3-turbo-q5_0.bin",
@@ -375,9 +376,21 @@ pub fn warmup_dictation_models(paths: &Paths, config: &AppConfig) {
     if !config.dictation.preload {
         return;
     }
-    if config.dictation.provider.trim().eq_ignore_ascii_case("http")
-        || config.dictation.provider.trim().eq_ignore_ascii_case("whisper-http")
-        || config.dictation.provider.trim().eq_ignore_ascii_case("zai-asr")
+    if config
+        .dictation
+        .provider
+        .trim()
+        .eq_ignore_ascii_case("http")
+        || config
+            .dictation
+            .provider
+            .trim()
+            .eq_ignore_ascii_case("whisper-http")
+        || config
+            .dictation
+            .provider
+            .trim()
+            .eq_ignore_ascii_case("zai-asr")
     {
         return;
     }
@@ -454,8 +467,19 @@ pub fn transcribe_samples(
 /// Words whisper.cpp emits as non-speech annotations (`(music)`,
 /// `[BLANK_AUDIO]`, `(laughter)` …). Stripped from dictated text.
 const NON_SPEECH_TAGS: &[&str] = &[
-    "music", "singing", "applause", "laughter", "laughs", "noise", "silence",
-    "inaudible", "blank audio", "blank_audio", "foreign", "beep", "static",
+    "music",
+    "singing",
+    "applause",
+    "laughter",
+    "laughs",
+    "noise",
+    "silence",
+    "inaudible",
+    "blank audio",
+    "blank_audio",
+    "foreign",
+    "beep",
+    "static",
 ];
 
 /// Remove parenthesized/bracketed whisper artifacts, collapse whitespace, and
@@ -667,7 +691,13 @@ pub async fn dictation_transcribe(
             let config_for_task = config.clone();
             let ext_hint = extension_hint(&filename);
             tauri::async_runtime::spawn_blocking(move || {
-                transcribe_local(&paths, &config_for_task, &bytes, ext_hint.as_deref(), language)
+                transcribe_local(
+                    &paths,
+                    &config_for_task,
+                    &bytes,
+                    ext_hint.as_deref(),
+                    language,
+                )
             })
             .await
             .map_err(|error| error.to_string())?

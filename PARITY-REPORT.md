@@ -248,6 +248,30 @@ The AppImage is large because it bundles the WebKitGTK runtime; DEB/RPM rely on
 system WebKitGTK. The < 40 MB target is met for DEB/RPM; AppImage exceeds it by
 design of the format, not the Whisper model (no longer bundled).
 
+### Release issues found & fixed (first tag build, 2026-12)
+
+1. **Windows MSI packaging failure** — `tauri build` compiled Rust and produced
+   the NSIS installer, then failed: *"optional pre-release identifier in app
+   version must be numeric-only and cannot be greater than 65535 for msi
+   target"*. Windows Installer `ProductVersion` cannot contain `-beta`.
+   **Fix:** `bundle.windows.wix.version: "0.9.0"` in `tauri.conf.json` — an
+   independent MSI version decoupled from the app SemVer (see README § MSI
+   versioning for the mapping table). NSIS is unaffected and still embeds the
+   real app version. The WiX `UpgradeCode` remains auto-generated/stable, so
+   upgrades replace prior installs.
+2. **macOS whisper.cpp C++ build failure (arm64 + x86_64)** — `whisper-rs-sys`
+   CMake compiled ggml with `-mmacosx-version-min=10.13` (the Tauri default
+   `minimumSystemVersion`) and Clang rejected `std::filesystem` symbols
+   (`path`, `u8string`) introduced in macOS 10.15. **Fix:**
+   `bundle.macOS.minimumSystemVersion: "10.15"` (sets
+   `LSMinimumSystemVersion` in `Info.plist` and propagates
+   `MACOSX_DEPLOYMENT_TARGET` through the Tauri CLI) **plus**
+   `MACOSX_DEPLOYMENT_TARGET=10.15` job env in both workflows so plain
+   `cargo check` invocations see the same target. Chosen 10.15 — the minimum
+   the native dependency actually requires — not 13.0, preserving the broadest
+   supported range. Whisper/dictation code untouched; Accelerate linking
+   unchanged.
+
 ### Platform build & QA status
 
 | Platform | Arch | Installer | CI build | Runtime QA |

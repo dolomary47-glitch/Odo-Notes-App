@@ -73,6 +73,9 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
+      - name: Install frontend dependencies
+        run: npm ci
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
@@ -96,7 +99,9 @@ jobs:
             cmake \
             clang \
             libclang-dev \
-            libopenblas-dev
+            libopenblas-dev \
+            rpm \
+            libfuse2t64
 
       - name: Locate OpenBLAS headers for whisper.cpp
         run: |
@@ -133,6 +138,9 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -215,6 +223,9 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable

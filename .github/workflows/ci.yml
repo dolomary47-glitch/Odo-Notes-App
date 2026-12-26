@@ -140,6 +140,10 @@ jobs:
   rust-macos:
     name: Rust (macOS ${{ matrix.arch }} — compile check)
     runs-on: ${{ matrix.runner }}
+    env:
+      # Must match bundle.macOS.minimumSystemVersion in tauri.conf.json —
+      # whisper.cpp/ggml needs macOS 10.15+ for std::filesystem.
+      MACOSX_DEPLOYMENT_TARGET: '10.15'
     strategy:
       fail-fast: false
       matrix:

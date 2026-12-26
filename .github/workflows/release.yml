@@ -208,6 +208,12 @@ jobs:
     name: Build macOS DMG (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     needs: validate
+    env:
+      # Must match bundle.macOS.minimumSystemVersion in tauri.conf.json.
+      # whisper.cpp/ggml uses std::filesystem, which requires macOS 10.15+;
+      # the Tauri default of 10.13 breaks its C++ build. This env var also
+      # covers plain `cargo` invocations that bypass the Tauri CLI.
+      MACOSX_DEPLOYMENT_TARGET: '10.15'
     strategy:
       fail-fast: false
       matrix:
